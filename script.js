@@ -733,12 +733,19 @@
     $('orderOnlyMenuBtn').setAttribute('aria-pressed', String(ui.orderOnly));
     $('orderOnlyMenuBtn').textContent = ui.orderOnly ? '全部の品目にもどす' : '要発注の品目だけにする';
     // メニューの「テンキーの表示」: 選んでいるボタンと、いまの動きの説明
-    $('padModeBox').querySelectorAll('button[data-pad-mode]').forEach(function (b) {
-      b.setAttribute('aria-pressed', String(b.dataset.padMode === ui.padMode));
-    });
-    $('padModeNow').textContent = ui.padMode === 'show' ? 'いまの設定: いつもテンキーを出します。'
-      : ui.padMode === 'hide' ? 'いまの設定: テンキーは出しません。マスをクリックして、キーボードで入れます。'
-      : 'いまの設定: この端末は' + (padVisible() ? '指で触る機械と判断したので、テンキーを出します。' : 'マウスを使う機械と判断したので、テンキーは出しません。マスをクリックして、キーボードで入れます。');
+    // ※ 古い index.html が端末に残っていて、この部品がまだ無いときも、止まらないように「あれば」で動かす
+    //    (止まると、表が作られなくなるため)
+    const padBox = $('padModeBox'), padNow = $('padModeNow');
+    if (padBox) {
+      padBox.querySelectorAll('button[data-pad-mode]').forEach(function (b) {
+        b.setAttribute('aria-pressed', String(b.dataset.padMode === ui.padMode));
+      });
+    }
+    if (padNow) {
+      padNow.textContent = ui.padMode === 'show' ? 'いまの設定: いつもテンキーを出します。'
+        : ui.padMode === 'hide' ? 'いまの設定: テンキーは出しません。マスをクリックして、キーボードで入れます。'
+        : 'いまの設定: この端末は' + (padVisible() ? '指で触る機械と判断したので、テンキーを出します。' : 'マウスを使う機械と判断したので、テンキーは出しません。マスをクリックして、キーボードで入れます。');
+    }
   }
 
   // 画面ぜんたいを作りなおす (データが入れかわったとき)。今日の位置に戻る
@@ -1618,10 +1625,12 @@
     });
 
     // メニュー
-    $('padModeBox').addEventListener('click', function (e) {
-      const b = e.target.closest('button[data-pad-mode]');
-      if (b) setPadMode(b.dataset.padMode);
-    });
+    if ($('padModeBox')) {               // 古い index.html には無い(止まらないよう「あれば」で付ける)
+      $('padModeBox').addEventListener('click', function (e) {
+        const b = e.target.closest('button[data-pad-mode]');
+        if (b) setPadMode(b.dataset.padMode);
+      });
+    }
     $('menuClose').addEventListener('click', closeMenu);
     $('clearBtn').addEventListener('click', clearAllInputs);
     $('backupList').addEventListener('click', onBackupClick);
