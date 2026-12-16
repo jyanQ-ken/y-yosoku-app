@@ -416,7 +416,7 @@ button { cursor: pointer; }
   right: 0;
   bottom: 0;
   z-index: 30;
-  max-width: 560px;
+  max-width: 440px;
   margin: 0 auto;
   padding: 10px 10px calc(10px + env(safe-area-inset-bottom));
   background: #d5d7dd;
@@ -460,7 +460,7 @@ button { cursor: pointer; }
   gap: 8px;
 }
 .key {
-  height: 52px;
+  height: clamp(40px, 6.2vh, 52px); /* 画面が低い機種ではキーを少し小さく(上限は52px) */
   padding: 0;
   border: 0;
   border-radius: 10px;
@@ -629,8 +629,21 @@ body.pad-open .toast { bottom: 330px; }
   body.pad-open .toast { bottom: 250px; }
 }
 
-/* ===== スマホを横にしたとき: テンキーは右がわに置き、表は左に寄せる(縦が足りないため) ===== */
-@media (max-height: 520px) and (orientation: landscape) {
+/* ===== 広い画面(タブレットなど) ===== */
+@media (min-width: 860px) {
+  .pad { border-radius: 16px; bottom: 8px; }
+  .monthnav { flex: 0 1 auto; }
+  .monthnav .bar-btn { border-color: var(--line); background: #fff; }
+  .month-label { min-width: 110px; font-size: 18px; }
+  .bar { gap: 10px; padding-left: 16px; padding-right: 16px; }
+  .bar-btn.txt { font-size: 15px; padding: 0 14px; }
+  .bar .monthnav { margin-right: auto; }
+}
+
+/* ===== 画面が横長のとき(スマホ・タブレットを横にしたとき): テンキーは右がわに置き、表は左に寄せる =====
+   下に出すと、画面の高さの半分ちかくを隠してしまうため。高さが900px以下の横長の画面が対象。
+   ※ 上の「広い画面」の指定より後ろに書いて、右がわのテンキーの形(角を丸くしない・下まで届く)が負けないようにしてある */
+@media (orientation: landscape) and (max-height: 900px) {
   body.pad-open .app { margin-right: calc(320px + env(safe-area-inset-right)); }
   .pad {
     left: auto;
@@ -656,15 +669,4 @@ body.pad-open .toast { bottom: 330px; }
   .key.act { font-size: 11px; line-height: 1.1; padding: 0; }
   .key.arrow { font-size: 17px; }
   body.pad-open .toast { bottom: 24px; left: calc(50% - 160px); }
-}
-
-/* ===== 広い画面(タブレットなど) ===== */
-@media (min-width: 860px) {
-  .pad { border-radius: 16px; bottom: 8px; }
-  .monthnav { flex: 0 1 auto; }
-  .monthnav .bar-btn { border-color: var(--line); background: #fff; }
-  .month-label { min-width: 110px; font-size: 18px; }
-  .bar { gap: 10px; padding-left: 16px; padding-right: 16px; }
-  .bar-btn.txt { font-size: 15px; padding: 0 14px; }
-  .bar .monthnav { margin-right: auto; }
 }

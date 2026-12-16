@@ -64,7 +64,7 @@
   let scrollQueued = false;
   const fcCache = Object.create(null);   // 予測数の計算結果の置き場 ('i1|1' → 結果)
   // スマホを横にしたときは、テンキーを右がわに置く (style.css と同じ条件)
-  const sidePadQuery = window.matchMedia('(max-height: 520px) and (orientation: landscape)');
+  const sidePadQuery = window.matchMedia('(orientation: landscape) and (max-height: 900px)');
 
   const $ = function (id) { return document.getElementById(id); };
 
