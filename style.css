@@ -481,6 +481,10 @@ button { cursor: pointer; }
 .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
 .btn.danger { color: var(--red); border-color: #ffc9c5; }
 .btn.wide { width: 100%; }
+/* メニューの「テンキーの表示」: 3つから1つ選ぶボタン (選んでいるものは青) */
+.seg-btns { display: flex; gap: 8px; }
+.seg-btns .btn { flex: 1; padding: 0 4px; font-size: 15px; }
+.seg-btns .btn[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: #fff; }
 .two-btns { display: flex; gap: 8px; }
 .two-btns .btn { flex: 1; padding: 0 8px; }
 

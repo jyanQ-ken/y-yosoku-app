@@ -54,6 +54,7 @@
   const BASE = { cw: 44, rh: 36, nw: 84, aw: 46, lw: 52 };   // マスの幅・行の高さ・品名・平均数・行の名前 (px)
   const BUFFER_DAYS = 14;                      // 見えている日の前後に、余分に作る日数
   const REORDER_DAYS = 14;                     // 「要発注のみ」で調べる日数 (今日から数えて)
+  const PAD_MODES = ['auto', 'show', 'hide'];  // テンキーの出しかた (メニューの「テンキーの表示」)
   // 発注の設定 (納品単位・発注点) の名前と、表の中の行
   const SETTING_INFO = {
     unit: { label: '納品単位', note: '1回に頼む量', row: 'u' },
@@ -68,6 +69,7 @@
     showAvg: window.innerWidth >= 900,        // 広い画面は、はじめから平均数の列を出す
     showOrder: false,                         // 発注の行(納品単位・発注点)は、はじめは隠す。出すと、この端末では出したままになる
     orderOnly: false,                         // 「要発注のみ」で品目を絞っているか (開きなおすと、いつも解除)
+    padMode: 'auto',                          // テンキー(数字を入れる画面)を出すか: 'auto'=指で触る機械だけ / 'show'=いつも / 'hide'=出さない
   };
   let filterIds = Object.create(null);        // 「要発注のみ」で残す品目の id
   let sz = { cw: 44, rh: 36, nw: 84, aw: 46, lw: 52 };   // 今の大きさ(px)
@@ -197,11 +199,12 @@
       if (o && typeof o.showAvg === 'boolean') ui.showAvg = o.showAvg;
       if (o && typeof o.showOrder === 'boolean') ui.showOrder = o.showOrder;
       if (ui.showOrder) ui.showAvg = true;          // 発注の設定は、平均数の列の下に入れるので、列も出す
+      if (o && PAD_MODES.indexOf(o.padMode) >= 0) ui.padMode = o.padMode;
     } catch (e) { /* 保存がなくてもOK */ }
   }
 
   function saveUi() {
-    try { localStorage.setItem(UI_KEY, JSON.stringify({ zoom: ui.zoom, showAvg: ui.showAvg, showOrder: ui.showOrder })); } catch (e) { /* 失敗しても困らない */ }
+    try { localStorage.setItem(UI_KEY, JSON.stringify({ zoom: ui.zoom, showAvg: ui.showAvg, showOrder: ui.showOrder, padMode: ui.padMode })); } catch (e) { /* 失敗しても困らない */ }
   }
 
   // ====================================================================
@@ -729,6 +732,13 @@
     $('orderOnlyMenuBtn').hidden = !ui.showOrder;
     $('orderOnlyMenuBtn').setAttribute('aria-pressed', String(ui.orderOnly));
     $('orderOnlyMenuBtn').textContent = ui.orderOnly ? '全部の品目にもどす' : '要発注の品目だけにする';
+    // メニューの「テンキーの表示」: 選んでいるボタンと、いまの動きの説明
+    $('padModeBox').querySelectorAll('button[data-pad-mode]').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.padMode === ui.padMode));
+    });
+    $('padModeNow').textContent = ui.padMode === 'show' ? 'いまの設定: いつもテンキーを出します。'
+      : ui.padMode === 'hide' ? 'いまの設定: テンキーは出しません。マスをクリックして、キーボードで入れます。'
+      : 'いまの設定: この端末は' + (padVisible() ? '指で触る機械と判断したので、テンキーを出します。' : 'マウスを使う機械と判断したので、テンキーは出しません。マスをクリックして、キーボードで入れます。');
   }
 
   // 画面ぜんたいを作りなおす (データが入れかわったとき)。今日の位置に戻る
@@ -854,12 +864,22 @@
       onDown     … 「次の品目 ▼」を押したとき (なければ、そのボタンは隠す)
   */
 
+  // テンキーの画面を出すか (メニューの「テンキーの表示」)。
+  //   自動 … マウスのある機械(パソコン)では出さない。指で触る機械(iPhone・タブレット)では出す。
+  //          調べられないときは「出す」にする (出なくて入力できなくなるより、安全なため)
+  function padVisible() {
+    if (ui.padMode === 'show') return true;
+    if (ui.padMode === 'hide') return false;
+    try { return !window.matchMedia('(pointer: fine)').matches; } catch (e) { return true; }
+  }
+
   function openPad(cfg) {
     pad = {
       title: cfg.title,
       text: C.formatNumber(cfg.value),
       fresh: true,                       // 開いた直後。最初の数字を押すと、今の数を置きかえる
       ref: cfg.ref || null,
+      shown: padVisible(),               // テンキーの画面を出しているか (出さないときも、キーボードでの入力はできる)
       onChange: cfg.onChange,
       onRight: cfg.onRight || null,
       onDown: cfg.onDown || null,
@@ -868,16 +888,35 @@
     $('padDown').textContent = cfg.downLabel;
     $('padRight').style.visibility = pad.onRight ? 'visible' : 'hidden';
     $('padDown').style.visibility = pad.onDown ? 'visible' : 'hidden';
-    $('pad').hidden = false;
-    document.body.classList.add('pad-open');
+    $('pad').hidden = !pad.shown;
+    document.body.classList.toggle('pad-open', pad.shown);
     renderPad();
     syncPadSpacer();
     revealActive();
   }
 
-  // テンキーの高さぶん、表の下に余白を作って、いちばん下の行にも届くようにする (右がわに置くときは不要)
+  // 入力中に、テンキーを出す・出さないが変わったとき (今のところは、メニューを開くと入力が終わるので、ほぼ使わない)
+  function applyPadVisibility() {
+    if (!pad) return;
+    pad.shown = padVisible();
+    $('pad').hidden = !pad.shown;
+    document.body.classList.toggle('pad-open', pad.shown);
+    syncPadSpacer();
+    revealActive();
+  }
+
+  // テンキーの高さぶん、表の下に余白を作って、いちばん下の行にも届くようにする (右がわに置くときと、テンキーを出さないときは不要)
   function syncPadSpacer() {
-    $('tableWrap').querySelector('.pad-spacer').style.height = pad && !sidePadQuery.matches ? $('pad').offsetHeight + 'px' : '0';
+    $('tableWrap').querySelector('.pad-spacer').style.height = pad && pad.shown && !sidePadQuery.matches ? $('pad').offsetHeight + 'px' : '0';
+  }
+
+  // メニューの「テンキーの表示」: 自動 / いつも出す / 出さない
+  function setPadMode(mode) {
+    if (PAD_MODES.indexOf(mode) < 0 || mode === ui.padMode) return;
+    ui.padMode = mode;
+    saveUi();
+    syncButtons();
+    applyPadVisibility();
   }
 
   function closePad() {
@@ -955,7 +994,8 @@
     if (!el) return;
     const rect = el.getBoundingClientRect();         // 縦: 上の見出しと、下のテンキーを避ける
     const topLimit = wrap.getBoundingClientRect().top + 4 * sz.rh + 4;
-    const bottomLimit = (sidePadQuery.matches ? wrap.getBoundingClientRect().bottom : $('pad').getBoundingClientRect().top) - 8;
+    // テンキーが下に出ているときだけ、その上までを見える範囲にする (右がわのとき・出さないときは、表の下はし)
+    const bottomLimit = (sidePadQuery.matches || !pad.shown ? wrap.getBoundingClientRect().bottom : $('pad').getBoundingClientRect().top) - 8;
     if (rect.bottom > bottomLimit) wrap.scrollTop += rect.bottom - bottomLimit;
     else if (rect.top < topLimit) wrap.scrollTop -= topLimit - rect.top;
   }
@@ -1306,6 +1346,7 @@
 
   function openMenu() {
     closePad();
+    syncButtons();                       // 「テンキーの表示」の説明を、いまの状態に合わせる
     renderBackups();
     renderPeriodText();
     $('menu').hidden = false;
@@ -1577,6 +1618,10 @@
     });
 
     // メニュー
+    $('padModeBox').addEventListener('click', function (e) {
+      const b = e.target.closest('button[data-pad-mode]');
+      if (b) setPadMode(b.dataset.padMode);
+    });
     $('menuClose').addEventListener('click', closeMenu);
     $('clearBtn').addEventListener('click', clearAllInputs);
     $('backupList').addEventListener('click', onBackupClick);
