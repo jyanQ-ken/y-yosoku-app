@@ -160,7 +160,7 @@ button { cursor: pointer; }
   min-height: 0;
   overflow: auto;
   -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
+  overscroll-behavior: none;        /* 端まで行ったときの「ゴムのように弾む」動きを止める(iOS 16以降)。固定部分も弾んで動いてしまうため */
   background: #fff;
   position: relative;
 }
