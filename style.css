@@ -38,6 +38,7 @@
   /* 表の大きさ(script.js が上書きします) */
   --cw: 44px;
   --rh: 36px;
+  --ro: 0.65;            /* 発注の2行(納品単位・発注点)の高さは、ほかの行の何倍か。ヒントの行なので低くして、スペースを取りすぎないようにする */
   --nw: 84px;
   --aw: 46px;
   --lw: 52px;
@@ -410,6 +411,10 @@ button { cursor: pointer; }
 .ftable tbody th.lb.re { background: var(--x-order-bg); color: var(--x-order-text); }
 .ftable td.c.re { background: var(--x-order-bg); color: var(--x-order-text); cursor: default; }
 /* 発注の目安が出た日(クラス hit)も、背景・字の色はほかのマスと同じ。ヒントの行なので、目立たせず、数字が出るだけにしている */
+/* 発注の2行は、ほかの行より低くする(--ro 倍)。数字の字も少し小さくする。2行ぶんにまたがる右がわのマスは、その2倍の高さ */
+.ftable tr.ru > th, .ftable tr.ru > td, .ftable tr.rp > th, .ftable tr.rp > td { height: calc(var(--rh) * var(--ro)); }
+.ftable tr.ru > th.lb, .ftable tr.ru > td.c, .ftable tr.ru > td.sp { height: calc(var(--rh) * var(--ro) * 2); }
+.ftable tbody td.set, .ftable td.c.re { font-size: calc(var(--fs) * 0.9); }
 /* 発注を出しているときは、品目のいちばん下(発注点の行)を太い線にする。上の3行ぶんの品名・平均数と、在庫・入庫・予測数の行は細い線 */
 .ftable.wo tbody th.nm:not(.tot), .ftable.wo tbody td.avg,
 .ftable.wo tbody tr.rf th.lb, .ftable.wo tbody tr.rf td.c { border-bottom: 1px solid #000; }
