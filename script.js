@@ -1298,6 +1298,16 @@
     }
   }
 
+  // マウスのホイール: Shift(またはCtrl+Shift)を押しながら回すと、Excelと同じように横に動く
+  // (ふつうに回したときと、Ctrlだけのとき=ブラウザの拡大は、そのままブラウザにまかせる)
+  function onWheel(e) {
+    if (!e.shiftKey || e.deltaMode === 2) return;
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;   // ブラウザによっては、すでに横向きの値になっている
+    if (!d) return;
+    e.preventDefault();
+    $('tableWrap').scrollLeft += e.deltaMode === 1 ? d * 16 : d;
+  }
+
   function init() {
     loadData();
     loadBackups();
@@ -1319,6 +1329,7 @@
     // 表
     $('tableWrap').addEventListener('click', onTableClick);
     $('tableWrap').addEventListener('scroll', onScroll, { passive: true });
+    $('tableWrap').addEventListener('wheel', onWheel, { passive: false });
     $('emptyAdd').addEventListener('click', function () { openItemDialog(null); });
 
     // テンキー
@@ -1388,7 +1399,10 @@
       else if (e.key === 'ArrowRight') { e.preventDefault(); padPress('mvR'); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); padPress('mvU'); }
       else if (e.key === 'ArrowDown') { e.preventDefault(); padPress('mvD'); }
-      else if (e.key === 'Enter') padPress('close');
+      // Excelと同じ: Enter=下のマスへ(Shift+Enterは上へ) / Tab=右のマスへ(Shift+Tabは左へ)。閉じるのはEscか画面の「OK」
+      // preventDefaultは、Tabで画面のボタンに移ったり、選ばれているボタンがEnterで押されたりするのを止めるため
+      else if (e.key === 'Enter') { e.preventDefault(); padPress(e.shiftKey ? 'mvU' : 'mvD'); }
+      else if (e.key === 'Tab') { e.preventDefault(); padPress(e.shiftKey ? 'mvL' : 'mvR'); }
     });
 
     // 画面の広さが変わったとき(タブレットを横にしたときなど): 必要なぶんだけ表を作りなおす
