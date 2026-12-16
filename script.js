@@ -11,6 +11,7 @@
          (入庫のみ表示ボタンを押すと、その日の入庫が入っている品目だけを、注文書に書き写しやすい形で出す)
        ・1つの品目は3行: 在庫(青いマス) / 入庫(赤い字) / 予測数(青い字・自動)
      マスをタップ → 下からテンキーが出る → 数を入れる。
+    テンキーの右側の十字キー(▲▼◀▶)で、となりのマスへ1つずつ動ける (パソコンの矢印キーも同じ)。
      在庫を入れた日から先は、「前の日の予測 − 平均数 + 入庫」で予測数が自動で出ます。
 
    ■ 表の期間
@@ -798,6 +799,9 @@
     } else if (k === 'down') {
       if (pad.onDown) pad.onDown();
       return;
+    } else if (k === 'mvL' || k === 'mvR' || k === 'mvU' || k === 'mvD') {
+      movePad(k.charAt(2));              // 十字キー: 1マスずつ動く (L=左 R=右 U=上 D=下)
+      return;
     } else if (k === 'close') {
       closePad();
       return;
@@ -809,6 +813,53 @@
     pad.fresh = false;
     renderPad();
     pad.onChange(C.parseNumber(t));
+  }
+
+  // ---------- 十字キー(▲▼◀▶): 今のマスから、となりのマスへ1つ動く ----------
+  //   ▶ … 第一 → 第三 → 第二 → 次の日の第一 (◀はその逆)
+  //   ▼ … 在庫 → 入庫 → 次の品目の在庫      (▲はその逆。予測数は自動計算なので飛ばす)
+  //   平均数を入れているときは、◀▶で場所、▲▼で品目だけを動く
+  //   動けない端では、お知らせを出して、そのまま
+  function movePad(dir) {
+    if (!pad || !pad.ref) return;
+    const r = pad.ref;
+    const np = C.PLACES.length;
+    const pi = C.PLACES.findIndex(function (p) { return p.id === r.placeId; });
+    const ii = db.items.findIndex(function (it) { return it.id === r.id; });
+    if (pi < 0 || ii < 0) return;
+    const lastItem = ii + 1 >= db.items.length;
+
+    if (r.kind === 'avg') {
+      if (dir === 'L') {
+        if (pi > 0) openAvg(r.id, C.PLACES[pi - 1].id); else toast('いちばん左の場所です');
+      } else if (dir === 'R') {
+        if (pi + 1 < np) openAvg(r.id, C.PLACES[pi + 1].id); else toast('いちばん右の場所です');
+      } else if (dir === 'U') {
+        if (ii > 0) openAvg(db.items[ii - 1].id, r.placeId); else toast('いちばん上の品目です');
+      } else {
+        if (!lastItem) openAvg(db.items[ii + 1].id, r.placeId); else toast('いちばん下の品目です');
+      }
+      return;
+    }
+
+    // 在庫・入庫のマス
+    if (dir === 'L') {
+      if (pi > 0) openCell(r.id, C.PLACES[pi - 1].id, r.di, r.field);
+      else if (r.di > 0) openCell(r.id, C.PLACES[np - 1].id, r.di - 1, r.field);
+      else toast('表のいちばん左です');
+    } else if (dir === 'R') {
+      if (pi + 1 < np) openCell(r.id, C.PLACES[pi + 1].id, r.di, r.field);
+      else if (r.di + 1 <= tl.days - 1) openCell(r.id, C.PLACES[0].id, r.di + 1, r.field);
+      else toast('表のいちばん右です');
+    } else if (dir === 'U') {
+      if (r.field === 'r') openCell(r.id, r.placeId, r.di, 's');
+      else if (ii > 0) openCell(db.items[ii - 1].id, r.placeId, r.di, 'r');
+      else toast('いちばん上の品目です');
+    } else {
+      if (r.field === 's') openCell(r.id, r.placeId, r.di, 'r');
+      else if (!lastItem) openCell(db.items[ii + 1].id, r.placeId, r.di, 's');
+      else toast('いちばん下の品目です');
+    }
   }
 
   // 次の品目 (なければ null)
@@ -827,8 +878,8 @@
       title: item.name + ' / ' + placeName(placeId) + ' ' + p.m + '/' + p.d + '(' + WEEK[C.weekdayOf(key)] + ') ' + ROW_LABEL[field],
       value: C.getCell(db, id, placeId, key)[field],
       ref: { kind: 'cell', id: id, placeId: placeId, di: di, field: field },
-      rightLabel: '次の日 ▶',
-      downLabel: '次の品目 ▼',
+      rightLabel: '次の日\n▶',
+      downLabel: '次の品目\n▼',
       onChange: function (v) {
         C.setCell(db, id, placeId, key, field, v);
         invalidate(id, placeId);
@@ -858,8 +909,8 @@
       title: item.name + ' / ' + placeName(placeId) + ' 平均数(1日に使う量)',
       value: C.isAvgSet(item, placeId) ? item.avg[placeId] : null,
       ref: { kind: 'avg', id: id, placeId: placeId },
-      rightLabel: '次の場所 ▶',
-      downLabel: '次の品目 ▼',
+      rightLabel: '次の場所\n▶',
+      downLabel: '次の品目\n▼',
       onChange: function (v) {
         C.setAvg(db, id, placeId, v);
         invalidate(id, placeId);
@@ -1333,8 +1384,10 @@
       else if (e.key === '.') padPress('.');
       else if (e.key === 'Backspace') { e.preventDefault(); padPress('back'); }
       else if (e.key === 'Delete') padPress('clear');
-      else if (e.key === 'ArrowRight') { e.preventDefault(); padPress('right'); }
-      else if (e.key === 'ArrowDown') { e.preventDefault(); padPress('down'); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); padPress('mvL'); }       // 矢印キーは十字キーと同じ(1マスずつ)
+      else if (e.key === 'ArrowRight') { e.preventDefault(); padPress('mvR'); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); padPress('mvU'); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); padPress('mvD'); }
       else if (e.key === 'Enter') padPress('close');
     });
 

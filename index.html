@@ -14,7 +14,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-180.png">
-  <link rel="stylesheet" href="style.css?v=11">
+  <link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 
@@ -86,6 +86,7 @@
           <li><b>予測数</b>(青い字)は自動で計算されます。前の日の予測数 − 平均数 + 入庫。<b>−1より小さい</b>と赤く塗られます。</li>
           <li>表の一番下の<b>入庫計</b>は、全部の品目の入庫を場所ごとに足した数、<b>入庫総計</b>は3か所をまとめた数です(日ごと)。平均数の列を出すと、その下に<b>平均計</b>(場所ごとの平均数の合計)と<b>平均総計</b>(3か所まとめ)も出ます。</li>
           <li>表の一番上の日ごとの<b>入庫のみ表示</b>ボタンを押すと、その日の入庫が入っている品目だけを、注文書に書き写しやすい大きな字で出します(見るだけで、データは変わりません)。</li>
+          <li>数字を入れる画面(テンキー)の右側の<b>十字キー(▲▼◀▶)</b>で、となりのマスへ1つずつ移れます。▶は「第一 → 第三 → 第二 → 次の日の第一」、▼は「在庫 → 入庫 → 次の品目の在庫」の順です(予測数は自動なので飛ばします)。<b>次の日 ▶</b>と<b>次の品目 ▼</b>は、同じ場所・同じ行のまま飛びます。パソコンのキーボードの矢印キーも、十字キーと同じ動きです。</li>
           <li>日曜・祝日も、毎日同じ量(平均数)を引いて計算します。</li>
           <li>最初に在庫を入れた日から予測が始まります。</li>
           <li>表は、使いはじめた月の1日から<b>1000日ぶん</b>です。終わりまで残り約2か月になると、画面の上にお知らせが出ます。</li>
@@ -151,23 +152,29 @@
       <div id="padTitle" class="pad-title"></div>
       <div id="padValue" class="pad-value"></div>
     </div>
+    <!-- 左3列=数字、右3列=十字キー(▲▼◀▶で1マスずつ動く)。十字の四すみに、⌫・消す・次の日・次の品目 -->
     <div class="pad-keys">
       <button type="button" class="key" data-key="7">7</button>
       <button type="button" class="key" data-key="8">8</button>
       <button type="button" class="key" data-key="9">9</button>
       <button type="button" class="key act" data-key="back" aria-label="1文字消す">⌫</button>
+      <button type="button" class="key arrow" data-key="mvU" aria-label="1つ上のマスへ">▲</button>
+      <button type="button" class="key act" data-key="clear">消す</button>
       <button type="button" class="key" data-key="4">4</button>
       <button type="button" class="key" data-key="5">5</button>
       <button type="button" class="key" data-key="6">6</button>
-      <button type="button" class="key act" data-key="clear">消す</button>
+      <button type="button" class="key arrow" data-key="mvL" aria-label="1つ左のマスへ">◀</button>
+      <span class="pad-gap" aria-hidden="true"></span>
+      <button type="button" class="key arrow" data-key="mvR" aria-label="1つ右のマスへ">▶</button>
       <button type="button" class="key" data-key="1">1</button>
       <button type="button" class="key" data-key="2">2</button>
       <button type="button" class="key" data-key="3">3</button>
-      <button type="button" class="key act" data-key="right" id="padRight">次の日 ▶</button>
-      <button type="button" class="key" data-key="0">0</button>
+      <button type="button" class="key act" data-key="right" id="padRight">次の日&#10;▶</button>
+      <button type="button" class="key arrow" data-key="mvD" aria-label="1つ下のマスへ">▼</button>
+      <button type="button" class="key act" data-key="down" id="padDown">次の品目&#10;▼</button>
+      <button type="button" class="key wide2" data-key="0">0</button>
       <button type="button" class="key" data-key=".">.</button>
-      <button type="button" class="key act" data-key="down" id="padDown">次の品目 ▼</button>
-      <button type="button" class="key ok" data-key="close">OK</button>
+      <button type="button" class="key ok wide3" data-key="close">OK</button>
     </div>
   </div>
 
@@ -184,6 +191,6 @@
 
   <script src="holidays.js?v=1"></script>
   <script src="core.js?v=3"></script>
-  <script src="script.js?v=8"></script>
+  <script src="script.js?v=9"></script>
 </body>
 </html>
