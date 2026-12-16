@@ -10,6 +10,11 @@
        ・上: 入庫のみ表示ボタン / 日付 / 曜日 / 場所の色(第一=緑・第三=黄・第二=青) … 動かない
          (入庫のみ表示ボタンを押すと、その日の入庫が入っている品目だけを、注文書に書き写しやすい形で出す)
        ・1つの品目は3行: 在庫(青いマス) / 入庫(赤い字) / 予測数(青い字・自動)
+       ・「発注」を出すと、さらに2行(Excelの「納品単位」「発注点」と同じ。はじめは隠してあり、出したままにもできる):
+           納品単位の行 … 左=納品単位(1回に頼む量)を入れるマス / 右=発注の目安(自動)
+           発注点の行   … 左=発注点を入れるマス
+         発注の目安は、「前の日も今日も予測数が発注点以下」の日に、納品単位の数が出ます (計算は core.js の reorderQty)。
+         帯の「要発注のみ」で、今日から14日以内に目安が出る品目だけに絞れます。
      マスをタップ → 下からテンキーが出る → 数を入れる。
     テンキーの右側の十字キー(▲▼◀▶)で、となりのマスへ1つずつ動ける (パソコンの矢印キーも同じ)。
      在庫を入れた日から先は、「前の日の予測 − 平均数 + 入庫」で予測数が自動で出ます。
@@ -48,6 +53,12 @@
   const DEFAULT_ZOOM = 2;
   const BASE = { cw: 44, rh: 36, nw: 84, aw: 46, lw: 52 };   // マスの幅・行の高さ・品名・平均数・行の名前 (px)
   const BUFFER_DAYS = 14;                      // 見えている日の前後に、余分に作る日数
+  const REORDER_DAYS = 14;                     // 「要発注のみ」で調べる日数 (今日から数えて)
+  // 発注の設定 (納品単位・発注点) の名前と、表の中の行
+  const SETTING_INFO = {
+    unit: { label: '納品単位', note: '1回に頼む量', row: 'u' },
+    point: { label: '発注点', note: 'これ以下になったら、そろそろ頼む', row: 'p' },
+  };
 
   // ---------- 今の状態 ----------
   let db = C.emptyDb();       // データ本体
@@ -55,7 +66,10 @@
   const ui = {
     zoom: DEFAULT_ZOOM,
     showAvg: window.innerWidth >= 900,        // 広い画面は、はじめから平均数の列を出す
+    showOrder: false,                         // 発注の行(納品単位・発注点)は、はじめは隠す。出すと、この端末では出したままになる
+    orderOnly: false,                         // 「要発注のみ」で品目を絞っているか (開きなおすと、いつも解除)
   };
+  let filterIds = Object.create(null);        // 「要発注のみ」で残す品目の id
   let sz = { cw: 44, rh: 36, nw: 84, aw: 46, lw: 52 };   // 今の大きさ(px)
   let tl = null;              // 表にならべる日付の範囲 { startKey, startDay, days, endKey } (開始日から1000日)
   let rendered = null;        // 今作ってある日の範囲 { start, end }
@@ -181,11 +195,13 @@
       const o = JSON.parse(localStorage.getItem(UI_KEY));
       if (o && Number.isInteger(o.zoom) && o.zoom >= 0 && o.zoom < ZOOMS.length) ui.zoom = o.zoom;
       if (o && typeof o.showAvg === 'boolean') ui.showAvg = o.showAvg;
+      if (o && typeof o.showOrder === 'boolean') ui.showOrder = o.showOrder;
+      if (ui.showOrder) ui.showAvg = true;          // 発注の設定は、平均数の列の下に入れるので、列も出す
     } catch (e) { /* 保存がなくてもOK */ }
   }
 
   function saveUi() {
-    try { localStorage.setItem(UI_KEY, JSON.stringify({ zoom: ui.zoom, showAvg: ui.showAvg })); } catch (e) { /* 失敗しても困らない */ }
+    try { localStorage.setItem(UI_KEY, JSON.stringify({ zoom: ui.zoom, showAvg: ui.showAvg, showOrder: ui.showOrder })); } catch (e) { /* 失敗しても困らない */ }
   }
 
   // ====================================================================
@@ -275,6 +291,48 @@
     Object.keys(fcCache).forEach(function (k) { delete fcCache[k]; });
   }
 
+  // ====================================================================
+  //  発注(納品単位・発注点)と、「要発注のみ」の絞りこみ
+  // ====================================================================
+
+  // 今、表に出す品目 (「要発注のみ」のときは、目安が出る品目だけ)
+  function visibleItems() {
+    return ui.orderOnly ? db.items.filter(function (it) { return filterIds[it.id]; }) : db.items;
+  }
+
+  // 今日から REORDER_DAYS 日以内に、発注の目安が出る品目 → { 品目id: true }
+  function computeFilterIds() {
+    const ids = Object.create(null);
+    const from = C.todayKey();
+    const to = C.addDays(from, REORDER_DAYS - 1);
+    db.items.forEach(function (item) {
+      C.PLACES.forEach(function (pl) {
+        if (ids[item.id]) return;
+        const unit = C.getOrderSetting(item, 'unit', pl.id);
+        const point = C.getOrderSetting(item, 'point', pl.id);
+        if (unit === null || point === null) return;
+        if (C.hasReorder(forecastOf(item, pl.id), from, to, unit, point)) ids[item.id] = true;
+      });
+    });
+    return ids;
+  }
+
+  // 絞りこみ中なら、残す品目を数えなおす。残る品目が変わったら true
+  // (入力の途中では数えなおさない。入力中に、いま入れている品目が消えると困るので、入力を閉じたときに数えなおす)
+  function syncFilter() {
+    if (!ui.orderOnly) return false;
+    const next = computeFilterIds();
+    const changed = Object.keys(next).sort().join() !== Object.keys(filterIds).sort().join();
+    filterIds = next;
+    return changed;
+  }
+
+  // 納品単位・発注点のマスの文字 (未設定は空らん)
+  function settingText(item, field, placeId) {
+    const v = C.getOrderSetting(item, field, placeId);
+    return v === null ? '' : esc(C.formatNumber(v));
+  }
+
   // 1つのマスに出す文字: f='s'(在庫) 'r'(入庫) 'f'(予測数)
   function cellView(f, cells, fcv, key) {
     if (f === 'f') {
@@ -341,11 +399,12 @@
     const leftSp = start > 0;
     const rightSp = end < tl.days - 1;
     const showAvg = ui.showAvg;
+    const showOrder = ui.showOrder && showAvg;      // 発注の行 (納品単位・発注点)。設定を入れるマスは平均数の列の下にあるので、平均数の列が出ているときだけ
     const fixedCols = 2 + (showAvg ? 3 : 0);
     const restCols = (leftSp ? 1 : 0) + days.length * 3 + (rightSp ? 1 : 0);
     const totalWidth = fixedWidth() + tl.days * dw;
 
-    let h = '<table id="ftable" class="ftable" style="width:' + totalWidth + 'px;--lbl:' + labelLeft() + 'px">';
+    let h = '<table id="ftable" class="ftable' + (showOrder ? ' wo' : '') + '" style="width:' + totalWidth + 'px;--lbl:' + labelLeft() + 'px">';
 
     // 列の幅
     h += '<colgroup><col class="cn">';
@@ -402,7 +461,8 @@
 
     // ----- 品目ごとの3行 -----
     h += '<tbody>';
-    db.items.forEach(function (item) {
+    const items = visibleItems();
+    items.forEach(function (item) {
       const cellsBy = {}, fcBy = {};
       C.PLACES.forEach(function (pl) {
         cellsBy[pl.id] = C.getCells(db, item.id, pl.id);
@@ -429,7 +489,33 @@
         if (rightSp) h += '<td class="sp"></td>';
         h += '</tr>';
       });
+      if (showOrder) {
+        // ----- 発注の2行 (エクセルの「納品単位」「発注点」) -----
+        // 1行め: 左=納品単位のマス / 右=発注の目安(2行ぶんの高さの1マス)。2行め: 左=発注点のマス
+        h += '<tr class="ru" data-id="' + item.id + '" data-f="u"><th class="nm2">納品単位</th>';
+        C.PLACES.forEach(function (pl, k) {
+          h += '<td class="set unit a' + k + '" data-act="unit" data-p="' + pl.id + '">' + settingText(item, 'unit', pl.id) + '</td>';
+        });
+        h += '<th class="lb re" rowspan="2">発注</th>';
+        if (leftSp) h += '<td class="sp" rowspan="2"></td>';
+        days.forEach(function (d) {
+          C.PLACES.forEach(function (pl, k) {
+            const q = C.reorderQty(fcBy[pl.id], d.key, C.getOrderSetting(item, 'unit', pl.id), C.getOrderSetting(item, 'point', pl.id));
+            h += '<td class="c re' + (k === 2 ? ' dl' : '') + (q !== null ? ' hit' : '') + '" rowspan="2" data-d="' + d.i + '" data-p="' + pl.id + '">' + (q !== null ? C.formatNumber(q) : '') + '</td>';
+          });
+        });
+        if (rightSp) h += '<td class="sp" rowspan="2"></td>';
+        h += '</tr><tr class="rp" data-id="' + item.id + '" data-f="p"><th class="nm2">発注点</th>';
+        C.PLACES.forEach(function (pl, k) {
+          h += '<td class="set point a' + k + '" data-act="point" data-p="' + pl.id + '">' + settingText(item, 'point', pl.id) + '</td>';
+        });
+        h += '</tr>';
+      }
     });
+    if (items.length === 0 && db.items.length > 0) {
+      // 「要発注のみ」で、目安が出る品目が1つもないとき
+      h += '<tr class="nomatchrow"><th class="nomatch" colspan="' + fixedCols + '">該当なし</th><td colspan="' + restCols + '"></td></tr>';
+    }
     // ----- 入庫の合計(エクセルの「入庫計」「入庫総計」) -----
     const tot = calcTotals(days);
     const avgTot = calcAvgTotals();
@@ -543,6 +629,31 @@
         td.classList.toggle('neg', v.neg);
       });
     });
+    refreshReorderCells(item, placeId);
+  }
+
+  // 発注の目安(納品単位の行の右がわ)を書きかえる。予測数や、納品単位・発注点が変わったとき
+  function refreshReorderCells(item, placeId) {
+    if (!rendered || !ui.showOrder) return;
+    const tr = $('tableHost').querySelector('tr[data-id="' + item.id + '"][data-f="u"]');
+    if (!tr) return;
+    const fcv = forecastOf(item, placeId);
+    const unit = C.getOrderSetting(item, 'unit', placeId);
+    const point = C.getOrderSetting(item, 'point', placeId);
+    tr.querySelectorAll('td.c.re[data-p="' + placeId + '"]').forEach(function (td) {
+      const q = C.reorderQty(fcv, keyOfDay(Number(td.dataset.d)), unit, point);
+      const text = q === null ? '' : C.formatNumber(q);
+      if (td.textContent !== text) td.textContent = text;
+      td.classList.toggle('hit', q !== null);
+    });
+  }
+
+  // 納品単位・発注点のマスの文字を書きかえる
+  function refreshSettingCell(itemId, placeId, field) {
+    const item = C.findItem(db, itemId);
+    const td = $('tableHost').querySelector('tr[data-id="' + itemId + '"][data-f="' + SETTING_INFO[field].row + '"] td.set[data-p="' + placeId + '"]');
+    if (!item || !td) return;
+    td.textContent = C.getOrderSetting(item, field, placeId) === null ? '' : C.formatNumber(C.getOrderSetting(item, field, placeId));
   }
 
   // 入庫の合計の行を書きかえる (今作ってある日ぶんだけ)
@@ -607,6 +718,15 @@
     $('avgBtn').setAttribute('aria-pressed', String(ui.showAvg));
     $('zoomOut').disabled = ui.zoom === 0;
     $('zoomIn').disabled = ui.zoom === ZOOMS.length - 1;
+    // 発注: 上のボタン(広い画面だけ)・メニューのボタン・帯
+    $('orderBtn').setAttribute('aria-pressed', String(ui.showOrder));
+    $('orderMenuBtn').setAttribute('aria-pressed', String(ui.showOrder));
+    $('orderMenuBtn').textContent = ui.showOrder ? '発注の行を隠す' : '発注の行を出す';
+    $('orderBar').hidden = !ui.showOrder;
+    $('orderOnlyBtn').setAttribute('aria-pressed', String(ui.orderOnly));
+    $('orderBarText').textContent = ui.orderOnly
+      ? '要発注の品目だけ表示中(今日から' + REORDER_DAYS + '日以内に目安が出る品目)'
+      : '発注の行を出しています';
   }
 
   // 画面ぜんたいを作りなおす (データが入れかわったとき)。今日の位置に戻る
@@ -614,6 +734,7 @@
     ensureStart();
     buildTimeline();
     invalidateAll();
+    syncFilter();
     rendered = null;
     setHostWidth();
     $('tableWrap').scrollTop = 0;
@@ -636,14 +757,59 @@
     revealActive();
   }
 
+  // 納品単位・発注点を入れているテンキーが開いているか
+  function padOnOrderSetting() {
+    return !!(pad && pad.ref && (pad.ref.kind === 'unit' || pad.ref.kind === 'point'));
+  }
+
   function toggleAvg() {
     const day = firstVisibleDay();
+    if (ui.showAvg && ui.showOrder) {
+      // 納品単位・発注点は、平均数の列の下に入れるので、列をかくすときは発注の行もかくす
+      if (padOnOrderSetting()) closePad();
+      ui.showOrder = false;
+      ui.orderOnly = false;
+      toast('平均数の列をかくしたので、発注の行もかくしました');
+    }
     ui.showAvg = !ui.showAvg;
     saveUi();
     syncButtons();
     rendered = null;
     scrollToDay(day);
     revealActive();
+  }
+
+  // 発注の行(納品単位・発注点)を出す / かくす
+  function setOrderMode(on) {
+    if (on === ui.showOrder) return;
+    if (!on && padOnOrderSetting()) closePad();
+    const day = firstVisibleDay();
+    ui.showOrder = on;
+    if (on) ui.showAvg = true;             // 設定を入れるマスは平均数の列の下にあるので、列も出す
+    else ui.orderOnly = false;             // かくすときは、絞りこみも解除する
+    saveUi();
+    syncButtons();
+    rendered = null;
+    scrollToDay(day);
+    revealActive();
+  }
+
+  function toggleOrder() { setOrderMode(!ui.showOrder); }
+
+  // 「要発注のみ」: 今日から14日以内に発注の目安が出る品目だけにする / 全部にもどす
+  function toggleOrderOnly() {
+    if (!ui.showOrder) return;
+    closePad();
+    const day = firstVisibleDay();
+    ui.orderOnly = !ui.orderOnly;
+    if (ui.orderOnly) {
+      filterIds = computeFilterIds();
+      if (Object.keys(filterIds).length === 0) toast('今日から' + REORDER_DAYS + '日以内に、発注の目安が出る品目はありません');
+    }
+    syncButtons();
+    rendered = null;
+    $('tableWrap').scrollTop = 0;
+    scrollToDay(day);
   }
 
   function goToday() {
@@ -717,7 +883,9 @@
     $('pad').hidden = true;
     document.body.classList.remove('pad-open');
     $('tableWrap').querySelector('.pad-spacer').style.height = '0';
-    if (tl) renderWindow(false);          // 横向きでテンキーが右にあったときは、表が広がるので作りたす
+    // 横向きでテンキーが右にあったときは、表が広がるので作りたす。
+    // 「要発注のみ」のときは、入力で残る品目が変わったかを数えなおして、変わっていたら表を作りなおす
+    if (tl) renderWindow(syncFilter());
     refreshActiveMarks();
   }
 
@@ -737,6 +905,8 @@
     let el;
     if (r.kind === 'avg') {
       el = host.querySelector('tr[data-id="' + r.id + '"][data-f="s"] td.avg[data-p="' + r.placeId + '"]');
+    } else if (r.kind === 'unit' || r.kind === 'point') {
+      el = host.querySelector('tr[data-id="' + r.id + '"][data-f="' + SETTING_INFO[r.kind].row + '"] td.set[data-p="' + r.placeId + '"]');
     } else {
       el = host.querySelector('tr[data-id="' + r.id + '"][data-f="' + r.field + '"] td.c[data-d="' + r.di + '"][data-p="' + r.placeId + '"]');
     }
@@ -750,6 +920,14 @@
     const r = pad.ref;
     if (r.kind === 'avg' && !ui.showAvg) {          // 平均数の列がかくれていたら出す
       ui.showAvg = true;
+      saveUi();
+      syncButtons();
+      rendered = null;
+      renderWindow(true);
+    }
+    if ((r.kind === 'unit' || r.kind === 'point') && !(ui.showAvg && ui.showOrder)) {   // 発注の行がかくれていたら出す
+      ui.showAvg = true;
+      ui.showOrder = true;
       saveUi();
       syncButtons();
       rendered = null;
@@ -818,26 +996,31 @@
   // ---------- 十字キー(▲▼◀▶): 今のマスから、となりのマスへ1つ動く ----------
   //   ▶ … 第一 → 第三 → 第二 → 次の日の第一 (◀はその逆)
   //   ▼ … 在庫 → 入庫 → 次の品目の在庫      (▲はその逆。予測数は自動計算なので飛ばす)
-  //   平均数を入れているときは、◀▶で場所、▲▼で品目だけを動く
+  //   左の列(平均数・納品単位・発注点)を入れているときは、◀▶で場所、▲▼で上下のマス
+  //     (発注を出しているときの上下は 平均数 → 納品単位 → 発注点 → 次の品目の平均数 の順)
   //   動けない端では、お知らせを出して、そのまま
+  //   「要発注のみ」で絞っているときは、表に出ている品目の中だけを動く
   function movePad(dir) {
     if (!pad || !pad.ref) return;
     const r = pad.ref;
     const np = C.PLACES.length;
     const pi = C.PLACES.findIndex(function (p) { return p.id === r.placeId; });
-    const ii = db.items.findIndex(function (it) { return it.id === r.id; });
+    const vis = visibleItems();
+    const ii = vis.findIndex(function (it) { return it.id === r.id; });
     if (pi < 0 || ii < 0) return;
-    const lastItem = ii + 1 >= db.items.length;
+    const lastItem = ii + 1 >= vis.length;
 
-    if (r.kind === 'avg') {
+    if (r.kind === 'avg' || r.kind === 'unit' || r.kind === 'point') {
+      const rows = leftRows();
+      const li = rows.findIndex(function (e) { return e.id === r.id && e.kind === r.kind; });
       if (dir === 'L') {
-        if (pi > 0) openAvg(r.id, C.PLACES[pi - 1].id); else toast('いちばん左の場所です');
+        if (pi > 0) openLeft(r.kind, r.id, C.PLACES[pi - 1].id); else toast('いちばん左の場所です');
       } else if (dir === 'R') {
-        if (pi + 1 < np) openAvg(r.id, C.PLACES[pi + 1].id); else toast('いちばん右の場所です');
+        if (pi + 1 < np) openLeft(r.kind, r.id, C.PLACES[pi + 1].id); else toast('いちばん右の場所です');
       } else if (dir === 'U') {
-        if (ii > 0) openAvg(db.items[ii - 1].id, r.placeId); else toast('いちばん上の品目です');
+        if (li > 0) openLeft(rows[li - 1].kind, rows[li - 1].id, r.placeId); else toast('いちばん上の品目です');
       } else {
-        if (!lastItem) openAvg(db.items[ii + 1].id, r.placeId); else toast('いちばん下の品目です');
+        if (li >= 0 && li + 1 < rows.length) openLeft(rows[li + 1].kind, rows[li + 1].id, r.placeId); else toast('いちばん下の品目です');
       }
       return;
     }
@@ -853,19 +1036,37 @@
       else toast('表のいちばん右です');
     } else if (dir === 'U') {
       if (r.field === 'r') openCell(r.id, r.placeId, r.di, 's');
-      else if (ii > 0) openCell(db.items[ii - 1].id, r.placeId, r.di, 'r');
+      else if (ii > 0) openCell(vis[ii - 1].id, r.placeId, r.di, 'r');
       else toast('いちばん上の品目です');
     } else {
       if (r.field === 's') openCell(r.id, r.placeId, r.di, 'r');
-      else if (!lastItem) openCell(db.items[ii + 1].id, r.placeId, r.di, 's');
+      else if (!lastItem) openCell(vis[ii + 1].id, r.placeId, r.di, 's');
       else toast('いちばん下の品目です');
     }
   }
 
-  // 次の品目 (なければ null)
+  // 左の列で、上から下へ入れられるマスの並び (発注を出しているときは 平均数・納品単位・発注点 の3つずつ)
+  function leftRows() {
+    const list = [];
+    visibleItems().forEach(function (it) {
+      list.push({ id: it.id, kind: 'avg' });
+      if (ui.showOrder) {
+        list.push({ id: it.id, kind: 'unit' });
+        list.push({ id: it.id, kind: 'point' });
+      }
+    });
+    return list;
+  }
+
+  function openLeft(kind, id, placeId) {
+    if (kind === 'avg') openAvg(id, placeId); else openSetting(id, placeId, kind);
+  }
+
+  // 次の品目 (なければ null)。「要発注のみ」のときは、表に出ている品目の中で
   function nextItemOf(id) {
-    const i = db.items.findIndex(function (it) { return it.id === id; });
-    return i >= 0 && i + 1 < db.items.length ? db.items[i + 1] : null;
+    const vis = visibleItems();
+    const i = vis.findIndex(function (it) { return it.id === id; });
+    return i >= 0 && i + 1 < vis.length ? vis[i + 1] : null;
   }
 
   // 表の「在庫」「入庫」のマスを押したとき
@@ -924,6 +1125,34 @@
         const nx = nextItemOf(id);
         if (!nx) { toast('いちばん下の品目です'); return; }
         openAvg(nx.id, placeId);
+      },
+    });
+  }
+
+  // 表の「納品単位」「発注点」のマスを押したとき (field='unit' か 'point')
+  function openSetting(id, placeId, field) {
+    const item = C.findItem(db, id);
+    if (!item || !SETTING_INFO[field]) return;
+    const info = SETTING_INFO[field];
+    const placeIndex = C.PLACES.findIndex(function (p) { return p.id === placeId; });
+    openPad({
+      title: item.name + ' / ' + placeName(placeId) + ' ' + info.label + '(' + info.note + ')',
+      value: C.getOrderSetting(item, field, placeId),
+      ref: { kind: field, id: id, placeId: placeId },
+      rightLabel: '次の場所\n▶',
+      downLabel: '次の品目\n▼',
+      onChange: function (v) {
+        C.setOrderSetting(db, id, field, placeId, v);
+        saveData();
+        refreshSettingCell(id, placeId, field);
+        const it = C.findItem(db, id);
+        if (it) refreshReorderCells(it, placeId);
+      },
+      onRight: placeIndex + 1 < C.PLACES.length ? function () { openSetting(id, C.PLACES[placeIndex + 1].id, field); } : null,
+      onDown: function () {
+        const nx = nextItemOf(id);
+        if (!nx) { toast('いちばん下の品目です'); return; }
+        openSetting(nx.id, placeId, field);
       },
     });
   }
@@ -1012,6 +1241,7 @@
     saveData();
     closeItemDialog();
     if (!ui.showAvg) { ui.showAvg = true; saveUi(); syncButtons(); }   // 平均数を入れられるように、列を出す
+    if (ui.orderOnly) { ui.orderOnly = false; syncButtons(); }          // 新しい品目が見えるように、「要発注のみ」は解除する
     closeMenu();
     renderWindow(true);
     updateHint();
@@ -1291,9 +1521,11 @@
     if (!id) return;
     if (act === 'item') { openItemDialog(id); return; }
     if (act === 'avg') { openAvg(id, t.dataset.p); return; }
+    if (act === 'unit' || act === 'point') { openSetting(id, t.dataset.p, act); return; }
     if (t.classList.contains('c')) {
       const f = tr.dataset.f;
       if (f === 'f') { toast('予測数は自動で計算されます。青い「在庫」と赤い「入庫」に入れてください'); return; }
+      if (f === 'u') { toast('発注の目安は自動で出ます。左の「納品単位」と「発注点」を入れてください'); return; }
       openCell(id, t.dataset.p, Number(t.dataset.d), f);
     }
   }
@@ -1323,6 +1555,10 @@
     $('nextMonth').addEventListener('click', function () { goMonth(1); });
     $('todayBtn').addEventListener('click', goToday);
     $('avgBtn').addEventListener('click', toggleAvg);
+    $('orderBtn').addEventListener('click', toggleOrder);
+    $('orderMenuBtn').addEventListener('click', toggleOrder);
+    $('orderHideBtn').addEventListener('click', toggleOrder);
+    $('orderOnlyBtn').addEventListener('click', toggleOrderOnly);
     $('zoomOut').addEventListener('click', function () { setZoom(ui.zoom - 1); });
     $('zoomIn').addEventListener('click', function () { setZoom(ui.zoom + 1); });
 
@@ -1420,7 +1656,10 @@
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) return;
       updateEndNotice();
-      if (!pad) renderWindow(true);
+      if (!pad) {
+        syncFilter();                    // 日付が変わっていたら、「要発注のみ」の品目も数えなおす
+        renderWindow(true);
+      }
     });
 
     // 消えにくい保存をお願いする (対応しているブラウザだけ)

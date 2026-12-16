@@ -17,11 +17,19 @@
    ・表の期間は「開始日から1000日ぶん」です。終わりが近づいたら、古い期間を消して先へ伸ばせます。
        消すときは、境目の日の予測数を「在庫」として入れ直して、計算がとぎれないようにします。
 
+   ・「発注」の行 (Excelの「納品単位」「発注点」と同じ。画面では、出したいときだけ出します)
+       納品単位 … 1回に頼む量 (品目ごと・場所ごと)
+       発注点   … 予測数がこの数以下になったら、そろそろ頼む、という目印 (品目ごと・場所ごと)
+       「前の日の予測数が発注点以下」で「その日の予測数も発注点以下」の日に、納品単位の数を出します。
+       (今日の製造で使って残った数が発注点以下なら、翌日は倉庫に空きがあるので、納品できます、という目安)
+       どちらかが未設定(または納品単位が0)の場所には、何も出しません。
+
    データの形 (db)
      {
        version: 1,
        start: '2026-12-01',        ← 表の開始日 (まだ決まっていないときは null)
-       items: [ { id:'i1', name:'サンプル', avg:{ '1':10, '3':2.5, '2':4 } }, ... ],
+       items: [ { id:'i1', name:'サンプル', avg:{ '1':10, '3':2.5, '2':4 },
+                  unit:{ '1':60 }, point:{ '1':50 } }, ... ],     ← unit=納品単位・point=発注点 (入れていなければ無い)
        entries: { 'i1': { '1': { '2026-12-16': { s:12, r:5 } } } }
                   品目id  場所id    日付        s=在庫  r=入庫
      }
@@ -224,6 +232,62 @@ const YCore = (function () {
 
   function isAvgSet(item, place) {
     return !!(item && item.avg && isValidAmount(item.avg[place]));
+  }
+
+  // ---------- 発注の設定 (納品単位 'unit' ・ 発注点 'point') ----------
+  const ORDER_FIELDS = ['unit', 'point'];
+
+  // 設定を入れる (null なら「未設定」にする)。空になった入れ物は片づけます (入れていない品目のデータを増やさないため)
+  function setOrderSetting(db, id, field, place, value) {
+    const item = findItem(db, id);
+    if (!item || ORDER_FIELDS.indexOf(field) < 0) return;
+    if (value === null || value === undefined) {
+      if (item[field]) {
+        delete item[field][place];
+        if (Object.keys(item[field]).length === 0) delete item[field];
+      }
+    } else {
+      if (!item[field]) item[field] = {};
+      item[field][place] = value;
+    }
+  }
+
+  // 設定を取り出す (未設定は null)
+  function getOrderSetting(item, field, place) {
+    const v = item && item[field] ? item[field][place] : undefined;
+    return isValidAmount(v) ? v : null;
+  }
+
+  // ---------- 発注の目安 (Excelの「発注点」の行と同じ) ----------
+  /*
+    values : その品目・場所の予測 (computeForecast の values)
+    key    : 調べる日
+    unit   : 納品単位 (未設定は null)   point : 発注点 (未設定は null)
+
+    前の日の予測数が発注点以下で、その日の予測数も発注点以下なら、納品単位の数を返します。そうでなければ null。
+      ・発注点を割った(以下になった)最初の日は出さず、その次の日から出ます。
+        (今日の製造で使って残った数が発注点以下なら、翌日に納品できる、という目安だからです)
+      ・入庫を入れて、その日の予測数が発注点より多く戻ったら、出ません。
+      ・予測の最初の日 (前の日の予測がない日) は出しません。
+    発注点より多いか少ないかは「以下」で見ます。ちょうど同じ数も、発注点以下です。
+  */
+  function reorderQty(values, key, unit, point) {
+    if (unit === null || unit === undefined || point === null || point === undefined) return null;
+    if (!(unit > 0)) return null;
+    const cur = values[key];
+    const prev = values[addDays(key, -1)];
+    if (!cur || !prev) return null;
+    return prev.v <= point && cur.v <= point ? unit : null;
+  }
+
+  // fromKey 〜 toKey のあいだに、発注の目安が出る日が1日でもあるか
+  function hasReorder(values, fromKey, toKey, unit, point) {
+    if (unit === null || unit === undefined || point === null || point === undefined) return false;
+    const last = dayNumber(toKey);
+    for (let n = dayNumber(fromKey); n <= last; n++) {
+      if (reorderQty(values, keyFromDayNumber(n), unit, point) !== null) return true;
+    }
+    return false;
   }
 
   // ---------- 在庫・入庫の記録 ----------
@@ -539,7 +603,20 @@ const YCore = (function () {
           avg[p] = it.avg[p];
         });
       }
-      db.items.push({ id: it.id, name: name, avg: avg });
+      const item = { id: it.id, name: name, avg: avg };
+      // 納品単位(unit)・発注点(point): なくてもよい。あれば、1つずつ確かめる (入っていない場所は無いまま)
+      ORDER_FIELDS.forEach(function (field) {
+        if (it[field] === undefined) return;
+        if (!it[field] || typeof it[field] !== 'object' || Array.isArray(it[field])) throw new Error('発注の設定のデータがおかしいです');
+        const m = {};
+        Object.keys(it[field]).forEach(function (p) {
+          if (placeIds.indexOf(p) < 0) throw new Error('知らない場所があります');
+          if (!isValidAmount(it[field][p])) throw new Error('発注の設定におかしな数字があります');
+          m[p] = it[field][p];
+        });
+        if (Object.keys(m).length > 0) item[field] = m;
+      });
+      db.items.push(item);
     });
 
     Object.keys(obj.entries).forEach(function (id) {
@@ -577,6 +654,8 @@ const YCore = (function () {
     emptyDb: emptyDb, cloneDb: cloneDb, findItem: findItem,
     addItem: addItem, renameItem: renameItem, moveItem: moveItem, removeItem: removeItem,
     setAvg: setAvg, getAvg: getAvg, isAvgSet: isAvgSet,
+    setOrderSetting: setOrderSetting, getOrderSetting: getOrderSetting,
+    reorderQty: reorderQty, hasReorder: hasReorder,
     getCells: getCells, getCell: getCell, setCell: setCell, orderOf: orderOf,
     countInputs: countInputs, clearInputs: clearInputs,
     computeForecast: computeForecast,
