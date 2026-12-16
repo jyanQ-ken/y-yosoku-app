@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f2f2f7">
+  <!-- iPhone・Androidの「ホーム画面に追加」で、アプリのように見せる設定 -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Y予測">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Y予測</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="style.css?v=10">
+</head>
+<body>
+
+  <div class="app">
+
+    <!-- ===== 上の操作ボタン ===== -->
+    <header class="bar">
+      <button id="menuBtn" class="bar-btn icon" type="button" aria-label="メニュー">☰</button>
+      <div class="monthnav">
+        <button id="prevMonth" class="bar-btn" type="button" aria-label="前の月">◀</button>
+        <div id="monthLabel" class="month-label" aria-live="polite"></div>
+        <button id="nextMonth" class="bar-btn" type="button" aria-label="次の月">▶</button>
+      </div>
+      <button id="todayBtn" class="bar-btn txt" type="button">今日</button>
+      <button id="avgBtn" class="bar-btn txt" type="button" aria-pressed="false">平均数</button>
+      <div class="zoom" role="group" aria-label="表の大きさ">
+        <button id="zoomOut" class="bar-btn" type="button" aria-label="表を小さくする">−</button>
+        <button id="zoomIn" class="bar-btn" type="button" aria-label="表を大きくする">＋</button>
+      </div>
+    </header>
+    <p id="hint" class="hint" hidden></p>
+    <!-- 表の終わりが近い(残り60日以下)ときだけ出るお知らせ -->
+    <div id="endNotice" class="end-notice" hidden>
+      <span id="endNoticeText" class="end-text"></span>
+      <button id="endNoticeBtn" class="end-btn" type="button">古い期間を消す</button>
+    </div>
+
+    <!-- ===== 表(エクセルと同じ並び) ===== -->
+    <div id="tableWrap" class="table-wrap">
+      <div id="empty" class="empty" hidden>
+        <p>まだ品目がありません。</p>
+        <p>品目の名前を入れると、ここにエクセルと同じ形の表が出ます。</p>
+        <button id="emptyAdd" class="btn primary" type="button">品目を追加する</button>
+      </div>
+      <div id="tableHost" class="table-host"></div>
+      <div class="pad-spacer"></div>
+    </div>
+  </div>
+
+  <!-- ===== メニュー(全画面) ===== -->
+  <div id="menu" class="menu" hidden role="dialog" aria-modal="true" aria-label="メニュー">
+    <div class="menu-bar">
+      <h1 class="menu-title">メニュー</h1>
+      <button id="menuClose" class="btn" type="button">閉じる</button>
+    </div>
+    <div id="menuScroll" class="menu-scroll">
+
+      <h2 class="sec-title">在庫・入庫の入力</h2>
+      <div class="card">
+        <button id="clearBtn" class="btn danger wide" type="button">在庫と入庫を全部消す</button>
+        <p class="note in-card">品目と平均数は残ります。消す前に、データ全体の控えを自動で残します。</p>
+      </div>
+
+      <h2 class="sec-title">表の期間</h2>
+      <div class="card">
+        <p id="periodText" class="period-text"></p>
+        <button id="pruneBtn" class="btn danger wide" type="button">古い期間を消す</button>
+        <p class="note in-card">表は、開始日から1000日ぶんです。終わりが近づいたら、古い期間を消すと、先へ伸ばせます。月の1日を選んで、それより前の在庫・入庫を消します。境目の日の予測数は「在庫」として入れ直されるので、計算はとぎれません。消す前に、データ全体の控えを自動で残します。</p>
+      </div>
+
+      <h2 class="sec-title">控え(最大3つ)</h2>
+      <div id="backupList"></div>
+
+      <h2 class="sec-title">表の見かた・使うときの注意</h2>
+      <div class="card note-card">
+        <ul>
+          <li><b>在庫</b>(青い行)は、実際に数えた数を入れます。入れた日から、予測数がその数に切り替わります。</li>
+          <li><b>入庫</b>(赤い字)は、その日に入った数です。次の日以降の予測数に足されます。</li>
+          <li><b>予測数</b>(青い字)は自動で計算されます。前の日の予測数 − 平均数 + 入庫。<b>−1より小さい</b>と赤く塗られます。</li>
+          <li>表の一番下の<b>入庫計</b>は、全部の品目の入庫を場所ごとに足した数、<b>入庫総計</b>は3か所をまとめた数です(日ごと)。平均数の列を出すと、その下に<b>平均計</b>(場所ごとの平均数の合計)と<b>平均総計</b>(3か所まとめ)も出ます。</li>
+          <li>表の一番上の日ごとの<b>入庫のみ表示</b>ボタンを押すと、その日の入庫が入っている品目だけを、注文書に書き写しやすい大きな字で出します(見るだけで、データは変わりません)。</li>
+          <li>日曜・祝日も、毎日同じ量(平均数)を引いて計算します。</li>
+          <li>最初に在庫を入れた日から予測が始まります。</li>
+          <li>表は、使いはじめた月の1日から<b>1000日ぶん</b>です。終わりまで残り約2か月になると、画面の上にお知らせが出ます。</li>
+          <li>日付の色: 土曜=薄い青、日曜と祝日=ピンクの背景に赤い字。今日の日付は黄色です。</li>
+          <li>データは、<b>この端末の中だけ</b>に保存されます。ほかの端末とは自動では共有されません。</li>
+          <li>ブラウザの「サイトのデータを消す」操作をすると、データも消えます。</li>
+          <li>iPhoneは、Safariの共有ボタンから「ホーム画面に追加」して使うと、データが消えにくくなります。</li>
+        </ul>
+      </div>
+      <div class="menu-end"></div>
+    </div>
+  </div>
+
+  <!-- ===== 品目の追加・編集 ===== -->
+  <div id="itemDlg" class="dialog-back" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="itemDlgTitle">
+      <h2 id="itemDlgTitle" class="dialog-title"></h2>
+      <label class="sr-only" for="itemName">品目の名前</label>
+      <input id="itemName" class="text-input" type="text" maxlength="30" placeholder="品目の名前" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+      <p id="itemMsg" class="item-msg" role="alert"></p>
+      <div class="dialog-btns">
+        <button id="itemSave" class="dbtn primary" type="button">保存</button>
+        <div id="itemMoveRow" class="dbtn-row">
+          <button id="itemUp" class="dbtn" type="button">▲ 上へ</button>
+          <button id="itemDown" class="dbtn" type="button">▼ 下へ</button>
+        </div>
+        <button id="itemDel" class="dbtn danger" type="button">この品目を削除</button>
+        <button id="itemCancel" class="dbtn" type="button">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 入庫のみ表示(その日の入庫を、注文書に書き写しやすい形で出す) ===== -->
+  <div id="orderDlg" class="dialog-back order-back" hidden>
+    <div class="dialog order-dlg" role="dialog" aria-modal="true" aria-labelledby="orderTitle">
+      <h2 id="orderTitle" class="dialog-title order-title"></h2>
+      <p class="order-sub">入庫のみ表示</p>
+      <div id="orderBody"></div>
+      <div class="dialog-btns">
+        <button id="orderClose" class="dbtn" type="button">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 古い期間を消す ===== -->
+  <div id="pruneDlg" class="dialog-back" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="pruneTitle">
+      <h2 id="pruneTitle" class="dialog-title">古い期間を消す</h2>
+      <p id="pruneNow" class="dialog-msg prune-now"></p>
+      <label class="prune-label" for="pruneSelect">どこまで消しますか?</label>
+      <select id="pruneSelect" class="text-input"></select>
+      <p id="prunePreview" class="dialog-msg prune-preview"></p>
+      <div class="dialog-btns">
+        <button id="pruneGo" class="dbtn danger" type="button">この期間を消す</button>
+        <button id="pruneCancel" class="dbtn" type="button">やめる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 数字を入れるテンキー ===== -->
+  <div id="pad" class="pad" hidden role="group" aria-label="数字の入力">
+    <div class="pad-head">
+      <div id="padTitle" class="pad-title"></div>
+      <div id="padValue" class="pad-value"></div>
+    </div>
+    <div class="pad-keys">
+      <button type="button" class="key" data-key="7">7</button>
+      <button type="button" class="key" data-key="8">8</button>
+      <button type="button" class="key" data-key="9">9</button>
+      <button type="button" class="key act" data-key="back" aria-label="1文字消す">⌫</button>
+      <button type="button" class="key" data-key="4">4</button>
+      <button type="button" class="key" data-key="5">5</button>
+      <button type="button" class="key" data-key="6">6</button>
+      <button type="button" class="key act" data-key="clear">消す</button>
+      <button type="button" class="key" data-key="1">1</button>
+      <button type="button" class="key" data-key="2">2</button>
+      <button type="button" class="key" data-key="3">3</button>
+      <button type="button" class="key act" data-key="right" id="padRight">次の日 ▶</button>
+      <button type="button" class="key" data-key="0">0</button>
+      <button type="button" class="key" data-key=".">.</button>
+      <button type="button" class="key act" data-key="down" id="padDown">次の品目 ▼</button>
+      <button type="button" class="key ok" data-key="close">OK</button>
+    </div>
+  </div>
+
+  <!-- ===== 確認のメッセージ ===== -->
+  <div id="dialog" class="dialog-back" hidden>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dialogTitle" aria-describedby="dialogMsg">
+      <h2 id="dialogTitle" class="dialog-title"></h2>
+      <p id="dialogMsg" class="dialog-msg"></p>
+      <div id="dialogBtns" class="dialog-btns"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="holidays.js?v=1"></script>
+  <script src="core.js?v=3"></script>
+  <script src="script.js?v=8"></script>
+</body>
+</html>

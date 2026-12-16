@@ -1,0 +1,655 @@
+/* ===== style.css =====
+   見た目を決めるファイルです。
+
+   ■ 表はエクセル(y予測.xlsm)と同じ色・同じ並びにしています
+     ・在庫の行=薄い青いマス / 入庫=赤い字 / 予測数=青い字(−1より小さいと赤いマス)
+     ・見出し: 第一=緑、第三=黄、第二=青 / 土曜=薄い青 / 日曜・祝日=ピンクの背景に赤い字 / 今日の日付=黄色
+     ・罫線は黒。1日ぶん(3か所)を太い線で区切る
+   ■ 左の「品名・平均数・行の名前」と、上の「日付」は、スクロールしても動かない
+   ■ 大きさは script.js が --cw などの変数に入れます(「−」「＋」ボタンで変わる)
+*/
+
+:root {
+  --blue: #007aff;
+  --blue-dark: #0a5fd6;
+  --bg: #f2f2f7;
+  --text: #1c1c1e;
+  --sub: #6c6c70;
+  --line: #d1d1d6;
+  --red: #ff3b30;
+
+  /* エクセルと同じ色 */
+  --x-stock: #deebf7;     /* 在庫の行・品名・平均数のマス */
+  --x-recv: #ff0000;      /* 入庫の字 */
+  --x-fc: #0070c0;        /* 予測数の字 */
+  --x-p1: #70ad47;        /* 第一 */
+  --x-p3: #ffc000;        /* 第三 */
+  --x-p2: #4472c4;        /* 第二 */
+  --x-sat: #d9e2f3;
+  --x-sun: #fbe5d6;       /* 日曜・祝日の背景(ピンク) */
+  --x-sun-text: #e00000;  /* 日曜・祝日の字(赤) */
+  --x-yellow: #ffff00;
+  --x-gray: #e7e6e6;      /* 合計の行の左はし(エクセルと同じ薄いグレー) */
+  --x-neg-bg: #ffc7ce;
+  --x-neg-text: #9c0006;
+
+  /* 表の大きさ(script.js が上書きします) */
+  --cw: 44px;
+  --rh: 36px;
+  --nw: 84px;
+  --aw: 46px;
+  --lw: 52px;
+  --fs: 16px;
+  --fsm: 12px;
+  --fsn: 13px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
+  font-size: 16px;
+  line-height: 1.4;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;       /* ダブルタップで拡大されないように */
+  overscroll-behavior: none;
+}
+
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* ===== 全体の枠: 上に操作ボタン、下に表 ===== */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+
+/* ===== 上の操作ボタン ===== */
+.bar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: calc(6px + env(safe-area-inset-top)) calc(6px + env(safe-area-inset-right)) 6px calc(6px + env(safe-area-inset-left));
+  background: #f9f9fb;
+  border-bottom: 1px solid var(--line);
+}
+.bar-btn {
+  height: 40px;
+  min-width: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--blue);
+  font-size: 17px;
+  line-height: 1;
+}
+.bar-btn.icon { font-size: 20px; }
+.bar-btn.txt { font-size: 14px; font-weight: 700; padding: 0 8px; }
+.bar-btn:disabled { color: #c7c7cc; }
+.bar-btn[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: #fff; }
+.bar-btn:active { background: #e8f1ff; }
+.bar-btn[aria-pressed="true"]:active { background: var(--blue-dark); }
+
+.monthnav { display: flex; align-items: center; gap: 0; flex: 1 1 auto; justify-content: center; }
+.monthnav .bar-btn { min-width: 30px; padding: 0 4px; font-size: 14px; border-color: transparent; background: transparent; }
+.month-label {
+  min-width: 84px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.zoom { display: flex; gap: 3px; }
+.zoom .bar-btn { min-width: 32px; padding: 0; font-size: 20px; }
+
+.hint {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 6px 12px;
+  background: #fff8dc;
+  color: #6a5300;
+  font-size: 13px;
+  border-bottom: 1px solid #f0e4a8;
+}
+
+/* 表の終わりが近いときのお知らせ(残り60日以下) */
+.end-notice {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  background: #ffe9d6;
+  color: #7a3a00;
+  font-size: 13px;
+  border-bottom: 1px solid #f3c9a3;
+}
+.end-text { flex: 1 1 auto; min-width: 0; white-space: pre-line; line-height: 1.35; }
+.end-btn {
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid #e0a875;
+  border-radius: 8px;
+  background: #fff;
+  color: #b34700;
+  font-size: 13px;
+  font-weight: 700;
+}
+.end-btn:active { background: #fff3e8; }
+
+/* ===== 表を入れる枠(ここがスクロールする) ===== */
+.table-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  background: #fff;
+  position: relative;
+}
+.table-host { min-height: 1px; }
+
+.empty {
+  padding: 48px 24px;
+  text-align: center;
+  color: var(--sub);
+  font-size: 17px;
+}
+.empty p { margin: 0 0 10px; }
+
+/* ===== 表そのもの ===== */
+.ftable {
+  border-collapse: separate;      /* 固定した列の罫線が、いっしょに動くように */
+  border-spacing: 0;
+  table-layout: fixed;
+  background: #fff;
+  font-size: var(--fs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.ftable col.cn { width: var(--nw); }
+.ftable col.ca { width: var(--aw); }
+.ftable col.cl { width: var(--lw); }
+.ftable col.cd { width: var(--cw); }
+
+.ftable th, .ftable td {
+  height: var(--rh);
+  padding: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: center;
+  vertical-align: middle;
+  line-height: 1.1;
+  border-right: 1px solid #000;
+  border-bottom: 1px solid #000;
+  background: #fff;
+}
+.ftable th { font-weight: 700; }
+
+/* 空白の場所(まだ作っていない日の分) */
+.ftable .sp { border: 0; background: #fff; }
+
+/* --- 見出し(日付・曜日・場所)。上に固定 --- */
+.ftable thead th { position: sticky; z-index: 3; top: 0; }
+.ftable thead tr.h1 th { top: var(--rh); }
+.ftable thead tr.h2 th { top: calc(var(--rh) * 2); }
+.ftable thead tr.h3 th { top: calc(var(--rh) * 3); border-bottom: 2px solid #000; }
+.ftable thead tr.h0 th { border-top: 2px solid #000; }
+.ftable thead th.sp { border: 0; }
+
+/* 日付の上の「入庫のみ表示」ボタン */
+.ftable thead th.od { padding: 3px 4px; }
+.ftable .obtn {
+  display: block;
+  width: 100%;
+  height: calc(var(--rh) - 9px);
+  padding: 0;
+  border: 1px solid #b9d3f5;
+  border-radius: 6px;
+  background: #e8f1ff;
+  color: var(--blue);
+  font-family: inherit;
+  font-size: var(--fsm);
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.ftable .obtn:active { background: #cfe3ff; }
+
+.ftable th.dt { font-size: var(--fs); }
+.ftable th.dt.today { background: var(--x-yellow); }
+.ftable th.wd { font-size: var(--fsm); }
+.ftable th.wd .w { font-size: var(--fs); margin-right: 3px; }
+.ftable th.wd .hn { font-size: calc(var(--fsm) - 1px); font-weight: 600; }
+.ftable th.wd.sat { background: var(--x-sat); }
+.ftable th.wd.sun, .ftable th.wd.hol { background: var(--x-sun); color: var(--x-sun-text); }
+.ftable th.pl { color: #fff; font-size: var(--fsm); }
+.ftable th.pl.p1, .ftable th.avp.p1 { background: var(--x-p1); }
+.ftable th.pl.p3, .ftable th.avp.p3 { background: var(--x-p3); }
+.ftable th.pl.p2, .ftable th.avp.p2 { background: var(--x-p2); }
+.ftable th.avp { color: #fff; font-size: var(--fsm); }
+
+/* 1日(3か所)の右側を太い線に */
+.ftable .dl { border-right: 2px solid #000; }
+
+/* --- 左上の角(品名・平均数・行の名前の見出し)。上にも左にも固定 --- */
+.ftable thead th.corner { z-index: 6; left: 0; font-size: var(--fsm); border-bottom: 2px solid #000; }
+.ftable thead th.corner.nm { border-left: 2px solid #000; border-right: 2px solid #000; }
+.ftable thead th.corner.avh { left: var(--nw); line-height: 1.2; border-right: 2px solid #000; border-bottom: 1px solid #000; }
+.ftable thead th.corner.avh small { display: block; font-size: calc(var(--fsm) - 2px); font-weight: 600; color: var(--sub); }
+.ftable thead th.corner.lb { left: var(--lbl); border-right: 2px solid #000; }
+/* 平均数の見出し(第一・第三・第二)は、左にも固定 */
+.ftable thead th.avp { z-index: 6; }
+.ftable thead th.avp.a0 { left: var(--nw); }
+.ftable thead th.avp.a1 { left: calc(var(--nw) + var(--aw)); }
+.ftable thead th.avp.a2 { left: calc(var(--nw) + var(--aw) * 2); border-right: 2px solid #000; }
+
+/* --- 本体の左側(品名・平均数・行の名前)。左に固定 --- */
+.ftable tbody th.nm, .ftable tbody td.avg, .ftable tbody th.lb { position: sticky; z-index: 4; }
+.ftable tbody th.nm {
+  left: 0;
+  padding: 2px 4px;
+  background: #fff; /* 商品名は白(エクセルと同じ)。平均数のマスは薄い青のまま */
+  border-left: 2px solid #000;
+  border-right: 2px solid #000;
+  border-bottom: 2px solid #000;
+  font-size: var(--fsn);
+  line-height: 1.2;
+  white-space: normal;
+  word-break: break-all;
+  cursor: pointer;
+}
+.ftable tbody td.avg {
+  background: var(--x-stock);
+  border-bottom: 2px solid #000;
+  cursor: pointer;
+}
+.ftable tbody td.avg.a0 { left: var(--nw); }
+.ftable tbody td.avg.a1 { left: calc(var(--nw) + var(--aw)); }
+.ftable tbody td.avg.a2 { left: calc(var(--nw) + var(--aw) * 2); border-right: 2px solid #000; }
+.ftable tbody td.avg.unset { color: #9a9a9f; font-weight: 500; font-size: var(--fsm); }
+.ftable tbody th.lb {
+  left: var(--lbl);
+  font-size: var(--fsm);
+  border-right: 2px solid #000;
+}
+.ftable tbody th.lb.s { color: #000; }
+.ftable tbody th.lb.r { color: var(--x-recv); }
+.ftable tbody th.lb.f { color: var(--x-fc); }
+
+/* --- 本体の数字のマス --- */
+.ftable td.c { cursor: pointer; }
+.ftable tr.rs td.c { background: var(--x-stock); color: #000; }
+.ftable tr.rr td.c { color: var(--x-recv); }
+.ftable tr.rf td.c { color: var(--x-fc); cursor: default; }
+.ftable tr.rf td.c.neg { background: var(--x-neg-bg); color: var(--x-neg-text); }
+/* 品目のいちばん下は太い線 */
+.ftable tr.rf th.lb, .ftable tr.rf td.c, .ftable tr.rf td.sp { border-bottom: 2px solid #000; }
+.ftable tr.rf td.sp { border-bottom: 0; }
+
+/* 入力中のマスの青い枠 */
+.ftable .act { box-shadow: inset 0 0 0 3px var(--blue); }
+.ftable td.c.act { background: #fff !important; }
+
+/* --- 合計の行: 右がわ=入庫計・入庫総計(赤い字・グレー背景) / 左がわ(平均数の列の下)=平均計・平均総計(黒字・グレー背景) --- */
+.ftable tbody th.nm.tot { background: var(--x-gray); cursor: default; font-size: var(--fsm); }
+.ftable tbody tr.rt th.nm.tot.sep { border-bottom: 1px solid #000; }
+.ftable tbody td.tavg { position: sticky; z-index: 4; background: var(--x-gray); color: #000; }
+.ftable tbody tr.rt2 td.tavg { border-bottom: 2px solid #000; }
+.ftable tbody td.tavg.ts { left: var(--nw); color: #000; border-right: 2px solid #000; }
+.ftable tbody td.tavg.a0 { left: var(--nw); }
+.ftable tbody td.tavg.a1 { left: calc(var(--nw) + var(--aw)); }
+.ftable tbody td.tavg.a2 { left: calc(var(--nw) + var(--aw) * 2); border-right: 2px solid #000; }
+.ftable tbody th.lb.t { background: var(--x-gray); color: var(--x-recv); font-size: calc(var(--fsm) - 1px); letter-spacing: -0.04em; }
+.ftable td.t { color: var(--x-recv); background: var(--x-gray); }
+.ftable tr.rt2 th.lb, .ftable tr.rt2 td.t { border-bottom: 2px solid #000; }
+
+/* 品目を追加する行 */
+.ftable tr.addrow th.addcell {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  height: calc(var(--rh) * 1.2);
+  background: #f2f2f7;
+  color: var(--blue);
+  font-size: var(--fsn);
+  border: 0;
+  border-top: 0;
+  cursor: pointer;
+}
+.ftable tr.addrow td { border: 0; background: #fff; }
+
+/* ===== メニュー(全画面) ===== */
+.menu {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.menu-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(8px + env(safe-area-inset-top)) 14px 8px;
+  background: #f9f9fb;
+  border-bottom: 1px solid var(--line);
+}
+.menu-title { flex: 1; margin: 0; font-size: 22px; }
+.menu-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 14px 24px;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+}
+.menu-end { height: calc(24px + env(safe-area-inset-bottom)); }
+
+.sec-title {
+  margin: 22px 4px 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--sub);
+}
+.note { margin: 6px 4px 10px; font-size: 14px; color: var(--sub); }
+.note.in-card { margin: 10px 0 0; }
+
+.card {
+  background: #fff;
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 10px;
+}
+
+.btn {
+  height: 46px;
+  padding: 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--blue);
+}
+.btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+.btn.danger { color: var(--red); border-color: #ffc9c5; }
+.btn.wide { width: 100%; }
+.two-btns { display: flex; gap: 8px; }
+.two-btns .btn { flex: 1; padding: 0 8px; }
+
+.backup { display: flex; gap: 8px; align-items: center; }
+.backup .b-main { flex: 1; min-width: 0; }
+.backup .b-title { font-weight: 700; }
+.backup .b-sub { font-size: 13px; color: var(--sub); }
+.backup .b-btns { display: flex; gap: 6px; flex: 0 0 auto; }
+.backup .btn { height: 40px; padding: 0 12px; font-size: 14px; }
+
+.note-card ul { margin: 0; padding-left: 20px; }
+.note-card li { margin: 6px 0; font-size: 14px; color: #3a3a3c; }
+
+/* ===== テンキー ===== */
+.pad {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 10px 10px calc(10px + env(safe-area-inset-bottom));
+  background: #d5d7dd;
+  border-top: 1px solid #b8bac1;
+  border-radius: 16px 16px 0 0;
+}
+.pad-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.pad-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #3a3a3c;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pad-value {
+  flex: 0 0 auto;
+  min-width: 130px;
+  padding: 4px 12px;
+  border-radius: 10px;
+  background: #fff;
+  text-align: right;
+  font-size: 28px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+.pad-value .empty-text { font-size: 16px; font-weight: 500; color: #aeaeb2; }
+
+.pad-keys {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.key {
+  height: 52px;
+  border: 0;
+  border-radius: 10px;
+  background: #fff;
+  font-size: 26px;
+  font-weight: 500;
+  border-bottom: 1px solid #9ea1a9;
+}
+.key:active { background: #e8e8ed; }
+.key.act { background: #aeb3be; font-size: 16px; font-weight: 700; }
+.key.act:active { background: #9aa0ad; }
+.key.ok { background: var(--blue); color: #fff; font-size: 19px; font-weight: 700; }
+.key.ok:active { background: var(--blue-dark); }
+/* テンキーが出ている間、いちばん下の行がかくれないようにする余白 */
+.pad-spacer { height: 0; flex: 0 0 auto; }
+
+/* ===== 確認のメッセージ・品目の編集 ===== */
+.dialog-back {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.4);
+}
+.dialog {
+  width: 100%;
+  max-width: 340px;
+  max-height: 100%;
+  overflow: auto;
+  padding: 20px 18px 14px;
+  border-radius: 16px;
+  background: #fff;
+}
+.dialog-title { margin: 0 0 8px; font-size: 18px; text-align: center; }
+.dialog-msg {
+  margin: 0 0 16px;
+  font-size: 15px;
+  color: #3a3a3c;
+  white-space: pre-line;
+  word-break: break-word;
+}
+.dialog-btns { display: flex; flex-direction: column; gap: 8px; }
+.dbtn {
+  height: 46px;
+  border: 0;
+  border-radius: 10px;
+  background: #f2f2f7;
+  color: var(--blue);
+  font-size: 17px;
+  font-weight: 600;
+}
+.dbtn:disabled { color: #c7c7cc; }
+.dbtn.danger { background: var(--red); color: #fff; }
+.dbtn.primary { background: var(--blue); color: #fff; }
+.dbtn-row { display: flex; gap: 8px; }
+.dbtn-row .dbtn { flex: 1; }
+
+.text-input {
+  width: 100%;
+  height: 48px;
+  padding: 0 12px;
+  font-size: 18px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+.text-input:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
+.item-msg { min-height: 22px; margin: 6px 2px 8px; font-size: 14px; color: #d70015; }
+
+/* 古い期間を消す画面 */
+.period-text { margin: 0 0 10px; font-size: 15px; font-weight: 700; white-space: pre-line; }
+.prune-now { margin: 0 0 12px; font-size: 14px; color: var(--sub); }
+.prune-label { display: block; margin: 0 2px 4px; font-size: 14px; font-weight: 700; color: #3a3a3c; }
+select.text-input { appearance: auto; font-size: 17px; }
+.prune-preview {
+  margin: 10px 0 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f2f2f7;
+  font-size: 14px;
+}
+
+/* ===== 入庫のみ表示(その日の入庫。注文書に書き写しやすいよう、大きな字・太い罫線) ===== */
+.dialog-back.order-back { padding: 12px; }
+.dialog.order-dlg { max-width: 520px; padding: 18px 12px 12px; }
+.order-title { margin: 0; font-size: 24px; }
+.order-sub { margin: 2px 0 12px; text-align: center; font-size: 14px; color: var(--sub); }
+.order-none { margin: 8px 0 18px; text-align: center; font-size: 16px; color: #3a3a3c; }
+.otable {
+  width: 100%;
+  margin: 0 0 14px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  border: 2px solid #000;
+}
+.otable col.oc { width: 72px; }
+.otable th, .otable td {
+  padding: 9px 4px;
+  border: 1px solid #000;
+  text-align: center;
+  vertical-align: middle;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  background: #fff;
+}
+.otable th.on { padding-left: 8px; text-align: left; font-size: 19px; }
+.otable td { color: var(--x-recv); }                      /* 入庫は赤い字(表と同じ) */
+.otable thead th { padding: 6px 4px; color: #fff; font-size: 15px; }
+.otable thead th.on { color: #000; }
+.otable thead th.p1 { background: var(--x-p1); }
+.otable thead th.p3 { background: var(--x-p3); }
+.otable thead th.p2 { background: var(--x-p2); }
+.otable tfoot th, .otable tfoot td { background: var(--x-gray); border-top: 2px solid #000; }
+.otable tfoot th.on { font-size: 16px; }
+
+/* ===== 小さなお知らせ ===== */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  z-index: 60;
+  max-width: 88vw;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: rgba(40, 40, 44, 0.92);
+  color: #fff;
+  font-size: 14px;
+  text-align: center;
+  transform: translateX(-50%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+.toast.show { opacity: 1; }
+/* テンキーが出ているときは、その上に出す */
+body.pad-open .toast { bottom: 330px; }
+
+/* ===== 画面が低いとき(スマホを横にしたときなど) ===== */
+@media (max-height: 520px) {
+  .key { height: 38px; font-size: 22px; }
+  .key.act { font-size: 14px; }
+  .pad-keys { gap: 5px; }
+  .pad { padding-top: 6px; }
+  .pad-head { margin-bottom: 5px; }
+  .pad-value { font-size: 22px; }
+  .bar { padding-top: calc(3px + env(safe-area-inset-top)); padding-bottom: 3px; }
+  .bar-btn { height: 34px; }
+  body.pad-open .toast { bottom: 250px; }
+}
+
+/* ===== スマホを横にしたとき: テンキーは右がわに置き、表は左に寄せる(縦が足りないため) ===== */
+@media (max-height: 520px) and (orientation: landscape) {
+  body.pad-open .app { margin-right: calc(250px + env(safe-area-inset-right)); }
+  .pad {
+    left: auto;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    width: calc(250px + env(safe-area-inset-right));
+    max-width: none;
+    margin: 0;
+    padding: 6px calc(8px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) 8px;
+    border-top: 0;
+    border-left: 1px solid #b8bac1;
+    border-radius: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .pad-head { flex-direction: column; align-items: stretch; gap: 4px; margin-bottom: 6px; }
+  .pad-title { white-space: normal; font-size: 12px; line-height: 1.25; max-height: 2.5em; }
+  .pad-value { min-width: 0; font-size: 22px; padding: 2px 10px; }
+  .pad-keys { gap: 5px; }
+  .key { height: min(52px, 11vh); font-size: 20px; }
+  .key.act { font-size: 12px; line-height: 1.1; padding: 0 2px; }
+  body.pad-open .toast { bottom: 24px; left: calc(50% - 125px); }
+}
+
+/* ===== 広い画面(タブレットなど) ===== */
+@media (min-width: 860px) {
+  .pad { border-radius: 16px; bottom: 8px; }
+  .monthnav { flex: 0 1 auto; }
+  .monthnav .bar-btn { border-color: var(--line); background: #fff; }
+  .month-label { min-width: 110px; font-size: 18px; }
+  .bar { gap: 10px; padding-left: 16px; padding-right: 16px; }
+  .bar-btn.txt { font-size: 15px; padding: 0 14px; }
+  .bar .monthnav { margin-right: auto; }
+}

@@ -1,0 +1,1376 @@
+'use strict';
+
+/* ===== script.js =====
+   画面を動かすファイルです。
+   計算とデータの操作は core.js (YCore)、祝日は holidays.js にあります。
+
+   ■ 画面のしくみ
+     エクセル(y予測.xlsm)と同じ「横にならんだカレンダー」です。
+       ・左: 品名 / 平均数(第一・第三・第二) / 行の名前(在庫・入庫・予測数) … 動かない
+       ・上: 入庫のみ表示ボタン / 日付 / 曜日 / 場所の色(第一=緑・第三=黄・第二=青) … 動かない
+         (入庫のみ表示ボタンを押すと、その日の入庫が入っている品目だけを、注文書に書き写しやすい形で出す)
+       ・1つの品目は3行: 在庫(青いマス) / 入庫(赤い字) / 予測数(青い字・自動)
+     マスをタップ → 下からテンキーが出る → 数を入れる。
+     在庫を入れた日から先は、「前の日の予測 − 平均数 + 入庫」で予測数が自動で出ます。
+
+   ■ 表の期間
+     表は「開始日から1000日ぶん」です (開始日は、使いはじめた月の1日)。
+     終わりまで残り60日(約2か月)になったら、画面の上にお知らせを出します。
+     メニューの「古い期間を消す」で、月の1日を選んで、それより前の入力を消せます。
+     消すと開始日がその日に進み、表がまた1000日ぶんに伸びます。
+     (消すとき、境目の日の予測数を「在庫」として入れ直すので、予測の計算はとぎれません)
+
+   ■ 表を作る量をへらす工夫
+     日付は1000日ぶんあるので、全部の日を一度に作ると重くなります。
+     そのため、画面に見えている日の前後だけ作り、横にスクロールするたびに作り直します。
+     (表全体の幅は変えずに、作っていない部分は空白でうめるので、スクロールバーの動きは変わりません)
+
+   ■ データの保存場所
+     ブラウザの localStorage (この端末の中だけ)。通信はしません。
+*/
+
+(function () {
+
+  const C = YCore;
+
+  const STORE_KEY = 'y-yosoku-data-v1';       // データ本体
+  const BACKUP_KEY = 'y-yosoku-backups-v1';   // 控え
+  const UI_KEY = 'y-yosoku-ui-v2';            // 表の大きさ・平均数の列を出すか
+
+  const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+  const ROW_LABEL = { s: '在庫', r: '入庫', f: '予測数' };
+  const ROWS = ['s', 'r', 'f'];
+  const NEG_LIMIT = -1;                       // 予測数がこれより小さいと赤いマス (エクセルと同じ)
+
+  // 表の大きさ(「−」「＋」ボタンで、この倍率を切りかえる)
+  const ZOOMS = [0.7, 0.85, 1, 1.2, 1.45, 1.75];
+  const DEFAULT_ZOOM = 2;
+  const BASE = { cw: 44, rh: 36, nw: 84, aw: 46, lw: 52 };   // マスの幅・行の高さ・品名・平均数・行の名前 (px)
+  const BUFFER_DAYS = 14;                      // 見えている日の前後に、余分に作る日数
+
+  // ---------- 今の状態 ----------
+  let db = C.emptyDb();       // データ本体
+  let backups = [];           // 控えのリスト(新しい順)
+  const ui = {
+    zoom: DEFAULT_ZOOM,
+    showAvg: window.innerWidth >= 900,        // 広い画面は、はじめから平均数の列を出す
+  };
+  let sz = { cw: 44, rh: 36, nw: 84, aw: 46, lw: 52 };   // 今の大きさ(px)
+  let tl = null;              // 表にならべる日付の範囲 { startKey, startDay, days, endKey } (開始日から1000日)
+  let rendered = null;        // 今作ってある日の範囲 { start, end }
+  let pad = null;             // 開いているテンキーの情報(閉じているときは null)
+  let toastTimer = null;
+  let scrollQueued = false;
+  const fcCache = Object.create(null);   // 予測数の計算結果の置き場 ('i1|1' → 結果)
+  // スマホを横にしたときは、テンキーを右がわに置く (style.css と同じ条件)
+  const sidePadQuery = window.matchMedia('(max-height: 520px) and (orientation: landscape)');
+
+  const $ = function (id) { return document.getElementById(id); };
+
+  // 画面に文字を出すとき、< や & などを安全な形に直す
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+
+  function placeName(id) {
+    return C.PLACES.find(function (p) { return p.id === id; }).name;
+  }
+
+  function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
+
+  // ====================================================================
+  //  保存と読み込み
+  // ====================================================================
+
+  function toast(message) {
+    const el = $('toast');
+    el.textContent = message;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2600);
+  }
+
+  function saveData() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({ version: 1, start: db.start, items: db.items, entries: db.entries }));
+      return true;
+    } catch (e) {
+      toast('保存できませんでした。端末の空き容量や、プライベートモードを確認してください');
+      return false;
+    }
+  }
+
+  // 保存してあった文字を、中身を確かめてからデータに戻す
+  function parseStored(text) {
+    const obj = JSON.parse(text);
+    return C.validateImport({ app: 'y-yosoku', version: 1, start: obj.start, items: obj.items, entries: obj.entries });
+  }
+
+  // 表の開始日を決める (まだ決まっていなければ、使いはじめた月の1日)。
+  // 品目があるときは、決めた開始日を保存しておく (次に開いても同じ開始日になるように)
+  function ensureStart() {
+    const wanted = C.fitStart(db.start || C.defaultStart(db, C.todayKey()));
+    if (db.start !== wanted) {
+      db.start = wanted;
+      if (db.items.length > 0) saveData();
+    }
+  }
+
+  function loadData() {
+    let text = null;
+    try { text = localStorage.getItem(STORE_KEY); } catch (e) { return; }
+    if (text === null) return;
+    try {
+      db = parseStored(text);
+    } catch (e) {
+      // 読めなかったときは、元の文字を別の名前でとっておき、空から始める
+      try { localStorage.setItem(STORE_KEY + '-broken', text); } catch (e2) { /* 保存できなくても続ける */ }
+      db = C.emptyDb();
+      setTimeout(function () { toast('保存してあったデータを読めませんでした。空の状態から始めます'); }, 300);
+    }
+  }
+
+  function loadBackups() {
+    let text = null;
+    try { text = localStorage.getItem(BACKUP_KEY); } catch (e) { return; }
+    if (text === null) return;
+    try {
+      const list = JSON.parse(text);
+      if (!Array.isArray(list)) return;
+      list.forEach(function (b) {
+        try {
+          if (typeof b.at !== 'string' || typeof b.reason !== 'string') return;
+          const data = parseStored(JSON.stringify(b.data));
+          backups.push({ at: b.at, reason: b.reason, count: C.countInputs(data), data: data });
+        } catch (e) { /* 読めない控えは捨てる */ }
+      });
+      backups = backups.slice(0, C.MAX_BACKUPS);
+    } catch (e) { backups = []; }
+  }
+
+  // 控えを保存する。入りきらないときは古いものから捨てる
+  function saveBackups() {
+    for (;;) {
+      try {
+        localStorage.setItem(BACKUP_KEY, JSON.stringify(backups));
+        return true;
+      } catch (e) {
+        if (backups.length === 0) return false;
+        backups.pop();
+      }
+    }
+  }
+
+  // 今のデータの控えを残す。残せたら true
+  function addBackup(reason) {
+    const before = backups.slice();
+    C.pushBackup(backups, C.makeBackup(db, reason));
+    const newest = backups[0];
+    if (!saveBackups() || backups.indexOf(newest) < 0) {
+      backups = before;
+      return false;
+    }
+    return true;
+  }
+
+  function loadUi() {
+    try {
+      const o = JSON.parse(localStorage.getItem(UI_KEY));
+      if (o && Number.isInteger(o.zoom) && o.zoom >= 0 && o.zoom < ZOOMS.length) ui.zoom = o.zoom;
+      if (o && typeof o.showAvg === 'boolean') ui.showAvg = o.showAvg;
+    } catch (e) { /* 保存がなくてもOK */ }
+  }
+
+  function saveUi() {
+    try { localStorage.setItem(UI_KEY, JSON.stringify({ zoom: ui.zoom, showAvg: ui.showAvg })); } catch (e) { /* 失敗しても困らない */ }
+  }
+
+  // ====================================================================
+  //  表の大きさと、日付の範囲
+  // ====================================================================
+
+  // 倍率に合わせて、マスの大きさをきめる (CSSの変数に入れる)
+  function applySizes() {
+    const z = ZOOMS[ui.zoom];
+    sz = {
+      cw: Math.round(BASE.cw * z),
+      rh: Math.round(BASE.rh * z),
+      nw: Math.round(BASE.nw * z),
+      aw: Math.round(BASE.aw * z),
+      lw: Math.round(BASE.lw * z),
+    };
+    const st = document.documentElement.style;
+    st.setProperty('--cw', sz.cw + 'px');
+    st.setProperty('--rh', sz.rh + 'px');
+    st.setProperty('--nw', sz.nw + 'px');
+    st.setProperty('--aw', sz.aw + 'px');
+    st.setProperty('--lw', sz.lw + 'px');
+    st.setProperty('--fs', Math.max(11, Math.round(16 * z)) + 'px');
+    st.setProperty('--fsm', Math.max(10, Math.round(12 * z)) + 'px');
+    st.setProperty('--fsn', Math.max(11, Math.round(13 * z)) + 'px');
+  }
+
+  function dayWidth() { return 3 * sz.cw; }                                     // 1日ぶん(3か所)の幅
+  function fixedWidth() { return sz.nw + (ui.showAvg ? 3 * sz.aw : 0) + sz.lw; }   // 左の動かない部分の幅
+  function labelLeft() { return sz.nw + (ui.showAvg ? 3 * sz.aw : 0); }         // 行の名前の列の左位置
+
+  // 表にならべる日付の範囲: 開始日から1000日ぶん
+  // (入力が1000日より先にある、めずらしいデータのときだけ、そこまで広げる)
+  function buildTimeline() {
+    const startKey = db.start;
+    const days = C.periodDays(db);
+    tl = { startKey: startKey, startDay: C.dayNumber(startKey), days: days, endKey: C.addDays(startKey, days - 1) };
+  }
+
+  function keyOfDay(i) { return C.addDays(tl.startKey, i); }
+  function dayIndexOfKey(key) { return C.dayNumber(key) - tl.startDay; }
+  function todayIndex() { return dayIndexOfKey(C.todayKey()); }
+
+  // 「2026年12月1日」の形の文字
+  function dateText(key) {
+    const p = C.parseKey(key);
+    return p.y + '年' + p.m + '月' + p.d + '日';
+  }
+
+  // 今日から表の最後の日まで、あと何日か (今日が表の外の後ろなら、マイナス)
+  function remainingDays() { return tl.days - 1 - todayIndex(); }
+
+  // 表の終わりが近いときのお知らせ (残り60日以下)
+  function updateEndNotice() {
+    const el = $('endNotice');
+    if (!tl || db.items.length === 0) { el.hidden = true; return; }
+    const left = remainingDays();
+    if (left > C.WARN_DAYS) { el.hidden = true; return; }
+    let text;
+    if (left > 0) text = '表の終わりまで、あと' + left + '日です\n(' + dateText(tl.endKey) + 'まで)';
+    else if (left === 0) text = '今日が、表の最後の日です\n(' + dateText(tl.endKey) + 'まで)';
+    else text = '表の期間が終わっています\n(' + dateText(tl.endKey) + 'まで)';
+    $('endNoticeText').textContent = text;
+    el.hidden = false;
+  }
+
+  // ====================================================================
+  //  予測数の計算(結果は覚えておいて、入力が変わった品目だけ計算しなおす)
+  // ====================================================================
+
+  function forecastOf(item, placeId) {
+    const k = item.id + '|' + placeId;
+    let f = fcCache[k];
+    if (!f) {
+      f = C.computeForecast(C.getCells(db, item.id, placeId), C.getAvg(item, placeId), tl.endKey);
+      fcCache[k] = f;
+    }
+    return f.values;
+  }
+
+  function invalidate(itemId, placeId) {
+    if (placeId) { delete fcCache[itemId + '|' + placeId]; return; }
+    C.PLACES.forEach(function (p) { delete fcCache[itemId + '|' + p.id]; });
+  }
+
+  function invalidateAll() {
+    Object.keys(fcCache).forEach(function (k) { delete fcCache[k]; });
+  }
+
+  // 1つのマスに出す文字: f='s'(在庫) 'r'(入庫) 'f'(予測数)
+  function cellView(f, cells, fcv, key) {
+    if (f === 'f') {
+      const x = fcv[key];
+      return x ? { text: C.formatNumber(x.v), neg: x.v < NEG_LIMIT } : { text: '', neg: false };
+    }
+    const c = cells[key];
+    return { text: C.formatNumber(c && c[f] !== undefined ? c[f] : null), neg: false };
+  }
+
+  // ====================================================================
+  //  表を作る
+  // ====================================================================
+
+  function avgText(item, placeId) {
+    return C.isAvgSet(item, placeId) ? esc(C.formatNumber(item.avg[placeId])) : '未設定';
+  }
+
+  // 入庫の合計を数える。days は [{ i:何日目, key:日付 }, ...]
+  // 返すもの: byPlace[場所] = 日ごとの合計の並び / all = 3か所ぜんぶの合計の並び
+  function calcTotals(days) {
+    const byPlace = {}, all = days.map(function () { return 0; });
+    C.PLACES.forEach(function (pl) { byPlace[pl.id] = all.slice(); });
+    db.items.forEach(function (item) {
+      C.PLACES.forEach(function (pl) {
+        const cells = C.getCells(db, item.id, pl.id);
+        days.forEach(function (d, n) {
+          const c = cells[d.key];
+          if (c && c.r !== undefined) { byPlace[pl.id][n] += c.r; all[n] += c.r; }
+        });
+      });
+    });
+    return { byPlace: byPlace, all: all };
+  }
+
+  // 平均数の合計 (場所ごと / 3か所ぜんぶ)。未設定の平均数は 0 として足す
+  function calcAvgTotals() {
+    const byPlace = {};
+    let all = 0;
+    C.PLACES.forEach(function (pl) {
+      byPlace[pl.id] = 0;
+      db.items.forEach(function (item) { byPlace[pl.id] += C.getAvg(item, pl.id); });
+      all += byPlace[pl.id];
+    });
+    return { byPlace: byPlace, all: all };
+  }
+
+  // 合計の文字 (0のときは空らんにして、表をすっきり見せる)。小数の足し算の誤差は2けたで丸める
+  function totalText(sum) {
+    const v = Math.round(sum * 100) / 100;
+    return v === 0 ? '' : C.formatNumber(v);
+  }
+
+  // start 〜 end 日目だけの表のHTMLを作る
+  function buildTable(start, end) {
+    const todayKey = C.todayKey();
+    const days = [];
+    for (let i = start; i <= end; i++) {
+      const key = keyOfDay(i);
+      const p = C.parseKey(key);
+      days.push({ i: i, key: key, p: p, wd: C.weekdayOf(key), hol: getHolidayName(p.y, p.m, p.d) });
+    }
+    const dw = dayWidth();
+    const leftSp = start > 0;
+    const rightSp = end < tl.days - 1;
+    const showAvg = ui.showAvg;
+    const fixedCols = 2 + (showAvg ? 3 : 0);
+    const restCols = (leftSp ? 1 : 0) + days.length * 3 + (rightSp ? 1 : 0);
+    const totalWidth = fixedWidth() + tl.days * dw;
+
+    let h = '<table id="ftable" class="ftable" style="width:' + totalWidth + 'px;--lbl:' + labelLeft() + 'px">';
+
+    // 列の幅
+    h += '<colgroup><col class="cn">';
+    if (showAvg) h += '<col class="ca"><col class="ca"><col class="ca">';
+    h += '<col class="cl">';
+    if (leftSp) h += '<col style="width:' + (start * dw) + 'px">';
+    h += '<col class="cd"><col class="cd"><col class="cd">'.repeat(days.length);
+    if (rightSp) h += '<col style="width:' + ((tl.days - 1 - end) * dw) + 'px">';
+    h += '</colgroup>';
+
+    // ----- 見出し(入庫のみ表示ボタン・日付・曜日・場所) -----
+    h += '<thead>';
+    // 0行め: 入庫のみ表示ボタン (押すと、その日の入庫を注文書に書き写しやすい形で出す)
+    h += '<tr class="h0"><th class="corner nm" rowspan="4">品名</th>';
+    if (showAvg) h += '<th class="corner avh" colspan="3" rowspan="3">平均数<small>1日に使う量</small></th>';
+    h += '<th class="corner lb" rowspan="4"></th>';
+    if (leftSp) h += '<th class="sp"></th>';
+    days.forEach(function (d) {
+      h += '<th class="od dl" colspan="3"><button type="button" class="obtn" data-act="order" data-d="' + d.i + '" aria-label="' +
+        d.p.m + '月' + d.p.d + '日の入庫のみ表示">入庫のみ表示</button></th>';
+    });
+    if (rightSp) h += '<th class="sp"></th>';
+    // 1行め: 日付
+    h += '</tr><tr class="h1">';
+    if (leftSp) h += '<th class="sp"></th>';
+    days.forEach(function (d) {
+      h += '<th class="dt dl' + (d.key === todayKey ? ' today' : '') + '" colspan="3">' + d.p.m + '月' + d.p.d + '日</th>';
+    });
+    if (rightSp) h += '<th class="sp"></th>';
+    // 2行め: 曜日(祝日名)
+    h += '</tr><tr class="h2">';
+    if (leftSp) h += '<th class="sp"></th>';
+    days.forEach(function (d) {
+      const cls = d.hol ? ' hol' : d.wd === 6 ? ' sat' : d.wd === 0 ? ' sun' : '';     // 祝日・日曜は同じ色(ピンク+赤い字)
+      h += '<th class="wd dl' + cls + '" colspan="3"><span class="w">' + WEEK[d.wd] + '</span>' +
+        (d.hol ? '<span class="hn">' + esc(getHolidayShortName(d.hol)) + '</span>' : '') + '</th>';
+    });
+    if (rightSp) h += '<th class="sp"></th>';
+    // 3行め: 場所(第一・第三・第二)
+    h += '</tr><tr class="h3">';
+    if (showAvg) {
+      C.PLACES.forEach(function (pl, k) {
+        h += '<th class="avp a' + k + ' p' + pl.id + '">' + pl.name + '</th>';
+      });
+    }
+    if (leftSp) h += '<th class="sp"></th>';
+    days.forEach(function () {
+      C.PLACES.forEach(function (pl, k) {
+        h += '<th class="pl p' + pl.id + (k === 2 ? ' dl' : '') + '">' + pl.name + '</th>';
+      });
+    });
+    if (rightSp) h += '<th class="sp"></th>';
+    h += '</tr></thead>';
+
+    // ----- 品目ごとの3行 -----
+    h += '<tbody>';
+    db.items.forEach(function (item) {
+      const cellsBy = {}, fcBy = {};
+      C.PLACES.forEach(function (pl) {
+        cellsBy[pl.id] = C.getCells(db, item.id, pl.id);
+        fcBy[pl.id] = forecastOf(item, pl.id);
+      });
+      ROWS.forEach(function (f, ri) {
+        h += '<tr class="r' + f + '" data-id="' + item.id + '" data-f="' + f + '">';
+        if (ri === 0) {
+          h += '<th class="nm" rowspan="3" data-act="item">' + esc(item.name) + '</th>';
+          if (showAvg) {
+            C.PLACES.forEach(function (pl, k) {
+              h += '<td class="avg a' + k + (C.isAvgSet(item, pl.id) ? '' : ' unset') + '" rowspan="3" data-act="avg" data-p="' + pl.id + '">' + avgText(item, pl.id) + '</td>';
+            });
+          }
+        }
+        h += '<th class="lb ' + f + '">' + ROW_LABEL[f] + '</th>';
+        if (leftSp) h += '<td class="sp"></td>';
+        days.forEach(function (d) {
+          C.PLACES.forEach(function (pl, k) {
+            const v = cellView(f, cellsBy[pl.id], fcBy[pl.id], d.key);
+            h += '<td class="c ' + f + (k === 2 ? ' dl' : '') + (v.neg ? ' neg' : '') + '" data-d="' + d.i + '" data-p="' + pl.id + '">' + v.text + '</td>';
+          });
+        });
+        if (rightSp) h += '<td class="sp"></td>';
+        h += '</tr>';
+      });
+    });
+    // ----- 入庫の合計(エクセルの「入庫計」「入庫総計」) -----
+    const tot = calcTotals(days);
+    const avgTot = calcAvgTotals();
+    if (showAvg) {
+      // 平均数の列が出ているときは、その下に「平均計」「平均総計」
+      h += '<tr class="rt"><th class="nm tot sep">平均計</th>';
+      C.PLACES.forEach(function (pl, k) {
+        h += '<td class="tavg a' + k + '" data-p="' + pl.id + '">' + totalText(avgTot.byPlace[pl.id]) + '</td>';
+      });
+    } else {
+      h += '<tr class="rt"><th class="nm tot" rowspan="2">合計</th>';
+    }
+    h += '<th class="lb t">入庫計</th>';
+    if (leftSp) h += '<td class="sp"></td>';
+    days.forEach(function (d, n) {
+      C.PLACES.forEach(function (pl, k) {
+        h += '<td class="t' + (k === 2 ? ' dl' : '') + '" data-d="' + d.i + '" data-p="' + pl.id + '">' + totalText(tot.byPlace[pl.id][n]) + '</td>';
+      });
+    });
+    if (rightSp) h += '<td class="sp"></td>';
+    h += '</tr><tr class="rt2">';
+    if (showAvg) {
+      h += '<th class="nm tot">平均総計</th><td class="tavg ts" colspan="3">' + totalText(avgTot.all) + '</td>';
+    }
+    h += '<th class="lb t">入庫総計</th>';
+    if (leftSp) h += '<td class="sp"></td>';
+    days.forEach(function (d, n) {
+      h += '<td class="t ts dl" colspan="3" data-d="' + d.i + '">' + totalText(tot.all[n]) + '</td>';
+    });
+    if (rightSp) h += '<td class="sp"></td>';
+    h += '</tr>';
+    // 品目を追加する行
+    h += '<tr class="addrow"><th class="addcell" colspan="' + fixedCols + '" data-act="add">＋ 品目を追加</th>' +
+      '<td colspan="' + restCols + '"></td></tr>';
+    h += '</tbody></table>';
+    return h;
+  }
+
+  // 今の日付の範囲(スクロールの位置から計算)
+  function visibleRange() {
+    const wrap = $('tableWrap');
+    const dw = dayWidth();
+    const a = clamp(Math.floor(wrap.scrollLeft / dw), 0, tl.days - 1);
+    const b = clamp(Math.ceil((wrap.scrollLeft + wrap.clientWidth - fixedWidth()) / dw), a, tl.days - 1);
+    return [a, b];
+  }
+
+  function firstVisibleDay() {
+    return clamp(Math.round($('tableWrap').scrollLeft / dayWidth()), 0, tl.days - 1);
+  }
+
+  function windowCovers(a, b) {
+    if (!rendered) return false;
+    return (rendered.start === 0 || a - rendered.start >= 3) &&
+      (rendered.end === tl.days - 1 || rendered.end - b >= 3);
+  }
+
+  function setHostWidth() {
+    $('tableHost').style.width = (fixedWidth() + tl.days * dayWidth()) + 'px';
+  }
+
+  // 表を作る。force=true なら、今ある表で足りていても作り直す
+  function renderWindow(force) {
+    const wrap = $('tableWrap');
+    const host = $('tableHost');
+    const hasItems = db.items.length > 0;
+    $('empty').hidden = hasItems;
+    host.hidden = !hasItems;
+    if (!hasItems) {
+      host.innerHTML = '';
+      rendered = null;
+      updateMonthLabel();
+      return;
+    }
+    setHostWidth();
+    const range = visibleRange();
+    if (!force && windowCovers(range[0], range[1])) return;
+    const start = Math.max(0, range[0] - BUFFER_DAYS);
+    const end = Math.min(tl.days - 1, range[1] + BUFFER_DAYS);
+    const top = wrap.scrollTop, left = wrap.scrollLeft;
+    host.innerHTML = buildTable(start, end);
+    rendered = { start: start, end: end };
+    if (wrap.scrollTop !== top) wrap.scrollTop = top;
+    if (wrap.scrollLeft !== left) wrap.scrollLeft = left;
+    refreshActiveMarks();
+    updateMonthLabel();          // 品目を追加した直後など、月のボタンが押せる状態になるように
+  }
+
+  // i日目が左はしに来るようにスクロールする
+  function scrollToDay(i) {
+    const wrap = $('tableWrap');
+    setHostWidth();
+    wrap.scrollLeft = clamp(i, 0, tl.days - 1) * dayWidth();
+    renderWindow(false);
+    updateMonthLabel();
+  }
+
+  // 入力で変わったマスだけ書きかえる (表全体は作り直さない)
+  function refreshItemPlace(itemId, placeId) {
+    const item = C.findItem(db, itemId);
+    if (!item || !rendered) return;
+    const cells = C.getCells(db, itemId, placeId);
+    const fcv = forecastOf(item, placeId);
+    const host = $('tableHost');
+    ROWS.forEach(function (f) {
+      const tr = host.querySelector('tr[data-id="' + itemId + '"][data-f="' + f + '"]');
+      if (!tr) return;
+      tr.querySelectorAll('td.c[data-p="' + placeId + '"]').forEach(function (td) {
+        const v = cellView(f, cells, fcv, keyOfDay(Number(td.dataset.d)));
+        if (td.textContent !== v.text) td.textContent = v.text;
+        td.classList.toggle('neg', v.neg);
+      });
+    });
+  }
+
+  // 入庫の合計の行を書きかえる (今作ってある日ぶんだけ)
+  function refreshTotals() {
+    if (!rendered) return;
+    const days = [];
+    for (let i = rendered.start; i <= rendered.end; i++) days.push({ i: i, key: keyOfDay(i) });
+    const tot = calcTotals(days);
+    const host = $('tableHost');
+    host.querySelectorAll('tr.rt td.t').forEach(function (td) {
+      const text = totalText(tot.byPlace[td.dataset.p][Number(td.dataset.d) - rendered.start]);
+      if (td.textContent !== text) td.textContent = text;
+    });
+    host.querySelectorAll('tr.rt2 td.t').forEach(function (td) {
+      const text = totalText(tot.all[Number(td.dataset.d) - rendered.start]);
+      if (td.textContent !== text) td.textContent = text;
+    });
+  }
+
+  // 平均数の合計(平均計・平均総計)を書きかえる
+  function refreshAvgTotals() {
+    const host = $('tableHost');
+    const tot = calcAvgTotals();
+    host.querySelectorAll('tr.rt td.tavg[data-p]').forEach(function (td) {
+      td.textContent = totalText(tot.byPlace[td.dataset.p]);
+    });
+    const all = host.querySelector('tr.rt2 td.tavg.ts');
+    if (all) all.textContent = totalText(tot.all);
+  }
+
+  function refreshAvgCell(itemId, placeId) {
+    const item = C.findItem(db, itemId);
+    const td = $('tableHost').querySelector('tr[data-id="' + itemId + '"][data-f="s"] td.avg[data-p="' + placeId + '"]');
+    if (!item || !td) return;
+    td.classList.toggle('unset', !C.isAvgSet(item, placeId));
+    td.textContent = C.isAvgSet(item, placeId) ? C.formatNumber(item.avg[placeId]) : '未設定';
+  }
+
+  function monthLabelOf(i) {
+    const p = C.parseKey(keyOfDay(i));
+    return p.y + '年' + p.m + '月';
+  }
+
+  function updateMonthLabel() {
+    const noItems = db.items.length === 0;
+    const i = noItems ? clamp(todayIndex(), 0, tl.days - 1) : firstVisibleDay();   // 品目がないときは、今月を出す
+    $('monthLabel').textContent = monthLabelOf(i);
+    const p = C.parseKey(keyOfDay(i));
+    $('prevMonth').disabled = noItems || i === 0;
+    $('nextMonth').disabled = noItems || dayIndexOfKey(C.toKey(p.m === 12 ? p.y + 1 : p.y, p.m === 12 ? 1 : p.m + 1, 1)) > tl.days - 1;
+  }
+
+  // 最初の在庫をまだ1つも入れていないときの案内
+  function updateHint() {
+    const el = $('hint');
+    if (db.items.length === 0 || C.countInputs(db) > 0) { el.hidden = true; return; }
+    el.hidden = false;
+    el.textContent = '青い「在庫」のマスをタップして数を入れると、その日から予測数が出ます。平均数は上の「平均数」ボタンで出る列に入れます。';
+  }
+
+  function syncButtons() {
+    $('avgBtn').setAttribute('aria-pressed', String(ui.showAvg));
+    $('zoomOut').disabled = ui.zoom === 0;
+    $('zoomIn').disabled = ui.zoom === ZOOMS.length - 1;
+  }
+
+  // 画面ぜんたいを作りなおす (データが入れかわったとき)。今日の位置に戻る
+  function rebuildAll() {
+    ensureStart();
+    buildTimeline();
+    invalidateAll();
+    rendered = null;
+    setHostWidth();
+    $('tableWrap').scrollTop = 0;
+    scrollToDay(todayIndex());      // rendered を空にしてあるので、ここで表が作られる
+    updateHint();
+    updateEndNotice();
+  }
+
+  // 表の大きさを変える
+  function setZoom(index) {
+    const next = clamp(index, 0, ZOOMS.length - 1);
+    if (next === ui.zoom) return;
+    const day = tl ? firstVisibleDay() : 0;
+    ui.zoom = next;
+    applySizes();
+    saveUi();
+    syncButtons();
+    rendered = null;
+    scrollToDay(day);
+    revealActive();
+  }
+
+  function toggleAvg() {
+    const day = firstVisibleDay();
+    ui.showAvg = !ui.showAvg;
+    saveUi();
+    syncButtons();
+    rendered = null;
+    scrollToDay(day);
+    revealActive();
+  }
+
+  function goToday() {
+    closePad();
+    $('tableWrap').scrollTop = 0;
+    scrollToDay(todayIndex());
+  }
+
+  // 月の1日が左はしに来るように動かす。dir=-1 前の月 / 1 次の月
+  function goMonth(dir) {
+    closePad();
+    const p = C.parseKey(keyOfDay(firstVisibleDay()));
+    let y = p.y, m = p.m;
+    if (dir > 0) { m++; if (m > 12) { m = 1; y++; } }
+    else if (p.d === 1) { m--; if (m < 1) { m = 12; y--; } }     // すでに1日なら、さらに前の月へ
+    scrollToDay(dayIndexOfKey(C.toKey(y, m, 1)));
+  }
+
+  function onScroll() {
+    if (scrollQueued) return;
+    scrollQueued = true;
+    requestAnimationFrame(function () {
+      scrollQueued = false;
+      if (!tl) return;
+      renderWindow(false);
+      updateMonthLabel();
+    });
+  }
+
+  // ====================================================================
+  //  テンキー(数字を入れる画面の下から出てくる部分)
+  // ====================================================================
+  /*
+    openPad({ title, value, ref, rightLabel, downLabel, onChange, onRight, onDown })
+      title      … 上に出す説明 (「ティッシュ / 第一 12/16(水) 在庫」など)
+      value      … 今入っている数 (なければ null)
+      ref        … どのマスを入れているか (青い枠を付けるための目印)
+      onChange   … 数字が変わるたびに呼ばれる (数 または null=空)
+      onRight    … 「次の日 ▶」を押したとき (なければ、そのボタンは隠す)
+      onDown     … 「次の品目 ▼」を押したとき (なければ、そのボタンは隠す)
+  */
+
+  function openPad(cfg) {
+    pad = {
+      title: cfg.title,
+      text: C.formatNumber(cfg.value),
+      fresh: true,                       // 開いた直後。最初の数字を押すと、今の数を置きかえる
+      ref: cfg.ref || null,
+      onChange: cfg.onChange,
+      onRight: cfg.onRight || null,
+      onDown: cfg.onDown || null,
+    };
+    $('padRight').textContent = cfg.rightLabel;
+    $('padDown').textContent = cfg.downLabel;
+    $('padRight').style.visibility = pad.onRight ? 'visible' : 'hidden';
+    $('padDown').style.visibility = pad.onDown ? 'visible' : 'hidden';
+    $('pad').hidden = false;
+    document.body.classList.add('pad-open');
+    renderPad();
+    syncPadSpacer();
+    revealActive();
+  }
+
+  // テンキーの高さぶん、表の下に余白を作って、いちばん下の行にも届くようにする (右がわに置くときは不要)
+  function syncPadSpacer() {
+    $('tableWrap').querySelector('.pad-spacer').style.height = pad && !sidePadQuery.matches ? $('pad').offsetHeight + 'px' : '0';
+  }
+
+  function closePad() {
+    pad = null;
+    $('pad').hidden = true;
+    document.body.classList.remove('pad-open');
+    $('tableWrap').querySelector('.pad-spacer').style.height = '0';
+    if (tl) renderWindow(false);          // 横向きでテンキーが右にあったときは、表が広がるので作りたす
+    refreshActiveMarks();
+  }
+
+  function renderPad() {
+    if (!pad) return;
+    $('padTitle').textContent = pad.title;
+    $('padValue').innerHTML = pad.text === '' ? '<span class="empty-text">未入力</span>' : esc(pad.text);
+  }
+
+  // 今入れているマスに青い枠を付ける (表を作り直さずに、枠だけ付けかえる)
+  // ※ id・場所・日付は、このアプリが作った決まった形の文字だけなので、そのまま検索に使えます
+  function refreshActiveMarks() {
+    const host = $('tableHost');
+    host.querySelectorAll('.act').forEach(function (el) { el.classList.remove('act'); });
+    if (!pad || !pad.ref) return;
+    const r = pad.ref;
+    let el;
+    if (r.kind === 'avg') {
+      el = host.querySelector('tr[data-id="' + r.id + '"][data-f="s"] td.avg[data-p="' + r.placeId + '"]');
+    } else {
+      el = host.querySelector('tr[data-id="' + r.id + '"][data-f="' + r.field + '"] td.c[data-d="' + r.di + '"][data-p="' + r.placeId + '"]');
+    }
+    if (el) el.classList.add('act');
+  }
+
+  // 入れているマスが、テンキーや固定した部分にかくれないように動かす
+  function revealActive() {
+    if (!pad || !pad.ref) return;
+    const wrap = $('tableWrap');
+    const r = pad.ref;
+    if (r.kind === 'avg' && !ui.showAvg) {          // 平均数の列がかくれていたら出す
+      ui.showAvg = true;
+      saveUi();
+      syncButtons();
+      rendered = null;
+      renderWindow(true);
+    }
+    if (r.kind === 'cell') {                         // 横: その日が見えるところまで動かす
+      const dw = dayWidth();
+      const visibleW = wrap.clientWidth - fixedWidth();
+      let a = r.di * dw, b = a + dw;                 // その日の左はしと右はし
+      if (visibleW < dw) {                           // 1日が画面に入りきらないときは、そのマスだけが見えるようにする
+        a += C.PLACES.findIndex(function (p) { return p.id === r.placeId; }) * sz.cw;
+        b = a + sz.cw;
+      }
+      let sl = wrap.scrollLeft;
+      if (a < sl) sl = a;
+      else if (b > sl + visibleW) sl = Math.min(a, b - visibleW);
+      if (sl !== wrap.scrollLeft) wrap.scrollLeft = sl;
+    }
+    renderWindow(false);
+    refreshActiveMarks();
+    updateMonthLabel();
+    const el = $('tableHost').querySelector('.act');
+    if (!el) return;
+    const rect = el.getBoundingClientRect();         // 縦: 上の見出しと、下のテンキーを避ける
+    const topLimit = wrap.getBoundingClientRect().top + 4 * sz.rh + 4;
+    const bottomLimit = (sidePadQuery.matches ? wrap.getBoundingClientRect().bottom : $('pad').getBoundingClientRect().top) - 8;
+    if (rect.bottom > bottomLimit) wrap.scrollTop += rect.bottom - bottomLimit;
+    else if (rect.top < topLimit) wrap.scrollTop -= topLimit - rect.top;
+  }
+
+  const PAD_PATTERN = /^\d{0,7}(\.\d{0,2})?$/;
+
+  function padPress(k) {
+    if (!pad) return;
+    let t = pad.text;
+    if (/^\d$/.test(k)) {
+      if (pad.fresh || t === '0') t = k; else t += k;
+    } else if (k === '.') {
+      if (pad.fresh || t === '') t = '0.'; else if (t.indexOf('.') < 0) t += '.';
+    } else if (k === 'back') {
+      t = t.slice(0, -1);
+    } else if (k === 'clear') {
+      t = '';
+    } else if (k === 'right') {
+      if (pad.onRight) pad.onRight();
+      return;
+    } else if (k === 'down') {
+      if (pad.onDown) pad.onDown();
+      return;
+    } else if (k === 'close') {
+      closePad();
+      return;
+    } else {
+      return;
+    }
+    if (!PAD_PATTERN.test(t)) return;       // けた数をこえる入力は受け付けない
+    pad.text = t;
+    pad.fresh = false;
+    renderPad();
+    pad.onChange(C.parseNumber(t));
+  }
+
+  // 次の品目 (なければ null)
+  function nextItemOf(id) {
+    const i = db.items.findIndex(function (it) { return it.id === id; });
+    return i >= 0 && i + 1 < db.items.length ? db.items[i + 1] : null;
+  }
+
+  // 表の「在庫」「入庫」のマスを押したとき
+  function openCell(id, placeId, di, field) {
+    const item = C.findItem(db, id);
+    if (!item) return;
+    const key = keyOfDay(di);
+    const p = C.parseKey(key);
+    openPad({
+      title: item.name + ' / ' + placeName(placeId) + ' ' + p.m + '/' + p.d + '(' + WEEK[C.weekdayOf(key)] + ') ' + ROW_LABEL[field],
+      value: C.getCell(db, id, placeId, key)[field],
+      ref: { kind: 'cell', id: id, placeId: placeId, di: di, field: field },
+      rightLabel: '次の日 ▶',
+      downLabel: '次の品目 ▼',
+      onChange: function (v) {
+        C.setCell(db, id, placeId, key, field, v);
+        invalidate(id, placeId);
+        saveData();
+        refreshItemPlace(id, placeId);
+        if (field === 'r') refreshTotals();
+        updateHint();
+      },
+      onRight: function () {
+        if (di + 1 > tl.days - 1) { toast('表のいちばん右です'); return; }
+        openCell(id, placeId, di + 1, field);
+      },
+      onDown: function () {
+        const nx = nextItemOf(id);
+        if (!nx) { toast('いちばん下の品目です'); return; }
+        openCell(nx.id, placeId, di, field);
+      },
+    });
+  }
+
+  // 表の「平均数」のマスを押したとき
+  function openAvg(id, placeId) {
+    const item = C.findItem(db, id);
+    if (!item) return;
+    const placeIndex = C.PLACES.findIndex(function (p) { return p.id === placeId; });
+    openPad({
+      title: item.name + ' / ' + placeName(placeId) + ' 平均数(1日に使う量)',
+      value: C.isAvgSet(item, placeId) ? item.avg[placeId] : null,
+      ref: { kind: 'avg', id: id, placeId: placeId },
+      rightLabel: '次の場所 ▶',
+      downLabel: '次の品目 ▼',
+      onChange: function (v) {
+        C.setAvg(db, id, placeId, v);
+        invalidate(id, placeId);
+        saveData();
+        refreshAvgCell(id, placeId);
+        refreshAvgTotals();
+        refreshItemPlace(id, placeId);
+      },
+      onRight: placeIndex + 1 < C.PLACES.length ? function () { openAvg(id, C.PLACES[placeIndex + 1].id); } : null,
+      onDown: function () {
+        const nx = nextItemOf(id);
+        if (!nx) { toast('いちばん下の品目です'); return; }
+        openAvg(nx.id, placeId);
+      },
+    });
+  }
+
+  // ====================================================================
+  //  確認のメッセージ
+  // ====================================================================
+
+  function showDialog(opt) {
+    closePad();
+    $('dialogTitle').textContent = opt.title;
+    $('dialogMsg').textContent = opt.message;
+    const box = $('dialogBtns');
+    box.textContent = '';
+    opt.buttons.forEach(function (b) {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'dbtn ' + (b.kind || '');
+      el.textContent = b.label;
+      el.addEventListener('click', function () {
+        closeDialog();
+        if (b.onClick) b.onClick();
+      });
+      box.appendChild(el);
+    });
+    $('dialog').hidden = false;
+  }
+
+  function closeDialog() {
+    $('dialog').hidden = true;
+  }
+
+  // 控えを残せなかったときのお知らせ(消す操作は、やらずに止める)
+  function backupFailedDialog() {
+    showDialog({
+      title: '控えを残せませんでした',
+      message: '端末の保存場所に空きが足りないため、安全のため操作をとりやめました。\nメニューの「控え」を削除して空きを作ってから、もう一度お試しください。',
+      buttons: [{ label: 'わかりました', kind: 'primary' }],
+    });
+  }
+
+  // ====================================================================
+  //  品目の追加・編集
+  // ====================================================================
+
+  let editingId = null;       // 編集中の品目 (null=新しく追加)
+
+  function openItemDialog(id) {
+    closePad();
+    const item = id ? C.findItem(db, id) : null;
+    editingId = item ? item.id : null;
+    $('itemDlgTitle').textContent = item ? '品目の編集' : '品目を追加';
+    $('itemName').value = item ? item.name : '';
+    $('itemMsg').textContent = '';
+    $('itemSave').textContent = item ? '名前を保存' : '追加する';
+    $('itemMoveRow').hidden = !item;
+    $('itemDel').hidden = !item;
+    syncMoveButtons();
+    $('itemDlg').hidden = false;
+    $('itemName').focus();
+  }
+
+  function closeItemDialog() {
+    $('itemDlg').hidden = true;
+    editingId = null;
+  }
+
+  function syncMoveButtons() {
+    const i = editingId ? db.items.findIndex(function (it) { return it.id === editingId; }) : -1;
+    $('itemUp').disabled = i <= 0;
+    $('itemDown').disabled = i < 0 || i >= db.items.length - 1;
+  }
+
+  function saveItemDialog() {
+    const name = $('itemName').value;
+    if (editingId) {
+      const res = C.renameItem(db, editingId, name);
+      if (!res.ok) { $('itemMsg').textContent = res.message; return; }
+      saveData();
+      closeItemDialog();
+      renderWindow(true);
+      return;
+    }
+    const res = C.addItem(db, name);
+    if (!res.ok) { $('itemMsg').textContent = res.message; return; }
+    saveData();
+    closeItemDialog();
+    if (!ui.showAvg) { ui.showAvg = true; saveUi(); syncButtons(); }   // 平均数を入れられるように、列を出す
+    closeMenu();
+    renderWindow(true);
+    updateHint();
+    updateEndNotice();
+    const wrap = $('tableWrap');
+    wrap.scrollTop = wrap.scrollHeight;                                 // 新しい品目が見えるように、下までスクロール
+    toast('「' + res.item.name + '」を追加しました。平均数(緑・黄・青の列)を入れてください');
+  }
+
+  function moveEditingItem(dir) {
+    if (!editingId) return;
+    if (!C.moveItem(db, editingId, dir)) return;
+    saveData();
+    syncMoveButtons();
+    renderWindow(true);
+  }
+
+  function deleteEditingItem() {
+    const item = C.findItem(db, editingId);
+    if (!item) return;
+    const id = item.id;
+    closeItemDialog();
+    showDialog({
+      title: '「' + item.name + '」を削除しますか?',
+      message: 'この品目の在庫・入庫の記録も消えます。\n削除する前に、データ全体の控えを残します。',
+      buttons: [
+        { label: 'やめる' },
+        {
+          label: '削除する', kind: 'danger', onClick: function () {
+            if (!addBackup('「' + item.name + '」を削除する前')) { backupFailedDialog(); return; }
+            C.removeItem(db, id);
+            invalidate(id);
+            if (db.items.length === 0) {          // 品目がなくなったら、開始日も決めなおす (次に追加した月から始まる)
+              db.start = null;
+              ensureStart();
+              buildTimeline();
+              invalidateAll();
+            }
+            saveData();
+            renderWindow(true);
+            updateHint();
+            updateEndNotice();
+            toast('削除しました。控えはメニューにあります');
+          },
+        },
+      ],
+    });
+  }
+
+  // ====================================================================
+  //  メニュー(全部消す・控え・表の見かた)
+  // ====================================================================
+
+  function formatDateTime(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad2 = function (n) { return String(n).padStart(2, '0'); };
+    return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+
+  function openMenu() {
+    closePad();
+    renderBackups();
+    renderPeriodText();
+    $('menu').hidden = false;
+    $('menuScroll').scrollTop = 0;
+  }
+
+  // メニューの「表の期間」の文字 (いまの期間と、終わりまでの日数)
+  function renderPeriodText() {
+    const left = remainingDays();
+    let rest;
+    if (left > 0) rest = '今日から終わりまで、あと' + left + '日';
+    else if (left === 0) rest = '今日が、表の最後の日です';
+    else rest = '表の期間は終わっています';
+    $('periodText').textContent = dateText(tl.startKey) + ' 〜 ' + dateText(tl.endKey) + '(' + tl.days + '日ぶん)\n' + rest;
+  }
+
+  function closeMenu() {
+    $('menu').hidden = true;
+  }
+
+  function renderBackups() {
+    const sc = $('menuScroll');
+    const top = sc.scrollTop;
+    const bl = $('backupList');
+    if (backups.length === 0) {
+      bl.innerHTML = '<div class="card note-card"><p style="margin:0;color:#6c6c70">控えはまだありません。「全部消す」や品目を削除する前に、自動で作られます。</p></div>';
+    } else {
+      bl.innerHTML = backups.map(function (b, i) {
+        return '<div class="card backup" data-i="' + i + '">' +
+          '<div class="b-main"><div class="b-title">' + esc(formatDateTime(b.at)) + '</div>' +
+          '<div class="b-sub">' + esc(b.reason) + ' / 品目' + b.data.items.length + '個・入力' + b.count + '件</div></div>' +
+          '<div class="b-btns"><button type="button" class="btn" data-act="restore">元に戻す</button>' +
+          '<button type="button" class="btn danger" data-act="delbackup">削除</button></div></div>';
+      }).join('');
+    }
+    sc.scrollTop = top;
+  }
+
+  function clearAllInputs() {
+    const count = C.countInputs(db);
+    if (count === 0) { toast('消す入力はありません'); return; }
+    showDialog({
+      title: '在庫と入庫を全部消しますか?',
+      message: '入力した在庫・入庫 ' + count + '件を消します。\n品目と平均数は残ります。\n消す前に、今のデータの控えを残します。',
+      buttons: [
+        { label: 'やめる' },
+        {
+          label: '全部消す', kind: 'danger', onClick: function () {
+            if (!addBackup('在庫入庫を全部消す前')) { backupFailedDialog(); return; }
+            C.clearInputs(db);
+            saveData();
+            rebuildAll();
+            renderBackups();
+            toast('消しました。控えはメニューにあります');
+          },
+        },
+      ],
+    });
+  }
+
+  // ====================================================================
+  //  古い期間を消す (表の開始日を先へ進める)
+  // ====================================================================
+
+  // 選んだ日(月の1日)で消したらどうなるか、コピーで試して結果を返す (本物のデータは変えない)
+  function prunePlan() {
+    const cut = $('pruneSelect').value;
+    const copy = C.cloneDb(db);
+    const res = C.pruneBefore(copy, cut);
+    return { cut: cut, res: res, endKey: C.addDays(cut, C.periodDays(copy) - 1) };
+  }
+
+  function updatePrunePreview() {
+    const plan = prunePlan(), r = plan.res;
+    const lines = [dateText(plan.cut) + ' より前の在庫・入庫を消します。', '消える入力: ' + r.removed + '件'];
+    if (r.carried > 0) lines.push('計算がつながるように、' + dateText(plan.cut) + 'の予測数を「在庫」として ' + r.carried + 'か所に入れ直します。');
+    if (r.skipped > 0) lines.push('予測数がマイナスの ' + r.skipped + 'か所は入れ直せないので、次に在庫を入れるまで予測が空らんになります。');
+    lines.push('新しい表の期間: ' + dateText(plan.cut) + ' 〜 ' + dateText(plan.endKey));
+    lines.push('消す前に、データ全体の控えを自動で残します。');
+    $('prunePreview').textContent = lines.join('\n');
+  }
+
+  function openPruneDialog() {
+    closePad();
+    closeMenu();
+    const opts = C.cutOptions(db, C.todayKey());
+    if (opts.length === 0) { toast('消せる古い期間はまだありません'); return; }
+    const sel = $('pruneSelect');
+    sel.textContent = '';
+    opts.forEach(function (k) {
+      const o = document.createElement('option');
+      o.value = k;
+      o.textContent = dateText(k) + ' より前';
+      sel.appendChild(o);
+    });
+    // はじめに選んでおくのは、約3か月ぶんの過去が残る月の1日 (なければ、いちばん古い選びかた)
+    const want = C.monthStart(C.addDays(C.todayKey(), -92));
+    let pick = opts[0];
+    opts.forEach(function (k) { if (k <= want) pick = k; });
+    sel.value = pick;
+    $('pruneNow').textContent = '今の表: ' + dateText(tl.startKey) + ' 〜 ' + dateText(tl.endKey);
+    updatePrunePreview();
+    $('pruneDlg').hidden = false;
+  }
+
+  function closePruneDialog() {
+    $('pruneDlg').hidden = true;
+  }
+
+  function doPrune() {
+    const cut = $('pruneSelect').value;
+    if (C.cutOptions(db, C.todayKey()).indexOf(cut) < 0) return;     // 選びかたにない日付は受け付けない
+    if (!addBackup('古い期間を消す前')) { closePruneDialog(); backupFailedDialog(); return; }
+    const res = C.pruneBefore(db, cut);
+    closePruneDialog();
+    saveData();
+    rebuildAll();
+    toast('古い期間を消しました(' + res.removed + '件)。控えはメニューにあります');
+  }
+
+  // ====================================================================
+  //  入庫のみ表示 (その日の入庫を、注文書に書き写しやすい形で出す。見るだけで、データは変えない)
+  // ====================================================================
+
+  function openOrderDialog(di) {
+    closePad();
+    if (!(di >= 0 && di < tl.days)) return;
+    const key = keyOfDay(di);
+    const p = C.parseKey(key);
+    const hol = getHolidayName(p.y, p.m, p.d);
+    $('orderTitle').textContent = p.m + '月' + p.d + '日(' + WEEK[C.weekdayOf(key)] + ')' + (hol ? ' ' + hol : '');
+
+    const o = C.orderOf(db, key);
+    let h;
+    if (o.rows.length === 0) {
+      h = '<p class="order-none">この日の入庫は入っていません</p>';
+    } else {
+      h = '<table class="otable"><colgroup><col>' + '<col class="oc">'.repeat(C.PLACES.length) + '</colgroup>';
+      h += '<thead><tr><th class="on">品名</th>';
+      C.PLACES.forEach(function (pl) { h += '<th class="op p' + pl.id + '">' + pl.name + '</th>'; });
+      h += '</tr></thead><tbody>';
+      o.rows.forEach(function (r) {
+        h += '<tr><th class="on" scope="row">' + esc(r.name) + '</th>';
+        C.PLACES.forEach(function (pl) { h += '<td>' + esc(C.formatNumber(r.values[pl.id])) + '</td>'; });
+        h += '</tr>';
+      });
+      h += '</tbody><tfoot><tr><th class="on">合計</th>';
+      C.PLACES.forEach(function (pl) { h += '<td>' + esc(totalText(o.totals[pl.id])) + '</td>'; });
+      h += '</tr></tfoot></table>';
+    }
+    $('orderBody').innerHTML = h;
+    $('orderDlg').hidden = false;
+    $('orderDlg').querySelector('.dialog').scrollTop = 0;
+  }
+
+  function closeOrderDialog() {
+    $('orderDlg').hidden = true;
+  }
+
+  function onBackupClick(e) {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const i = Number(btn.closest('.backup').dataset.i);
+    const b = backups[i];
+    if (!b) return;
+    if (btn.dataset.act === 'restore') {
+      showDialog({
+        title: 'この控えに戻しますか?',
+        message: formatDateTime(b.at) + ' の控え(' + b.reason + ')\n品目' + b.data.items.length + '個・入力' + b.count + '件\n\n今のデータは、戻す前に控えとして残します。',
+        buttons: [
+          { label: 'やめる' },
+          {
+            label: '元に戻す', kind: 'primary', onClick: function () {
+              const restored = C.cloneDb(b.data);
+              if (!addBackup('元に戻す前')) { backupFailedDialog(); return; }
+              db = restored;
+              saveData();
+              rebuildAll();
+              renderBackups();
+              toast('控えのデータに戻しました');
+            },
+          },
+        ],
+      });
+    } else if (btn.dataset.act === 'delbackup') {
+      showDialog({
+        title: 'この控えを削除しますか?',
+        message: formatDateTime(b.at) + ' の控え(' + b.reason + ')を削除します。元に戻せません。',
+        buttons: [
+          { label: 'やめる' },
+          {
+            label: '削除する', kind: 'danger', onClick: function () {
+              backups.splice(i, 1);
+              saveBackups();
+              renderBackups();
+            },
+          },
+        ],
+      });
+    }
+  }
+
+  // ====================================================================
+  //  表のタップと、ボタンのつなぎ
+  // ====================================================================
+
+  function onTableClick(e) {
+    const t = e.target.closest('td.c, [data-act]');
+    if (!t) return;
+    const act = t.dataset.act;
+    if (act === 'add') { openItemDialog(null); return; }
+    if (act === 'order') { openOrderDialog(Number(t.dataset.d)); return; }
+    const tr = t.closest('tr');
+    const id = tr ? tr.dataset.id : null;
+    if (!id) return;
+    if (act === 'item') { openItemDialog(id); return; }
+    if (act === 'avg') { openAvg(id, t.dataset.p); return; }
+    if (t.classList.contains('c')) {
+      const f = tr.dataset.f;
+      if (f === 'f') { toast('予測数は自動で計算されます。青い「在庫」と赤い「入庫」に入れてください'); return; }
+      openCell(id, t.dataset.p, Number(t.dataset.d), f);
+    }
+  }
+
+  function init() {
+    loadData();
+    loadBackups();
+    loadUi();
+    applySizes();
+    ensureStart();
+    buildTimeline();
+    syncButtons();
+
+    // 上のボタン
+    $('menuBtn').addEventListener('click', openMenu);
+    $('prevMonth').addEventListener('click', function () { goMonth(-1); });
+    $('nextMonth').addEventListener('click', function () { goMonth(1); });
+    $('todayBtn').addEventListener('click', goToday);
+    $('avgBtn').addEventListener('click', toggleAvg);
+    $('zoomOut').addEventListener('click', function () { setZoom(ui.zoom - 1); });
+    $('zoomIn').addEventListener('click', function () { setZoom(ui.zoom + 1); });
+
+    // 表
+    $('tableWrap').addEventListener('click', onTableClick);
+    $('tableWrap').addEventListener('scroll', onScroll, { passive: true });
+    $('emptyAdd').addEventListener('click', function () { openItemDialog(null); });
+
+    // テンキー
+    $('pad').addEventListener('click', function (e) {
+      const b = e.target.closest('button[data-key]');
+      if (b) padPress(b.dataset.key);
+    });
+
+    // メニュー
+    $('menuClose').addEventListener('click', closeMenu);
+    $('clearBtn').addEventListener('click', clearAllInputs);
+    $('backupList').addEventListener('click', onBackupClick);
+
+    // 古い期間を消す
+    $('pruneBtn').addEventListener('click', openPruneDialog);
+    $('endNoticeBtn').addEventListener('click', openPruneDialog);
+    $('pruneSelect').addEventListener('change', updatePrunePreview);
+    $('pruneGo').addEventListener('click', doPrune);
+    $('pruneCancel').addEventListener('click', closePruneDialog);
+    $('pruneDlg').addEventListener('click', function (e) {
+      if (e.target === $('pruneDlg')) closePruneDialog();
+    });
+
+    // 入庫のみ表示
+    $('orderClose').addEventListener('click', closeOrderDialog);
+    $('orderDlg').addEventListener('click', function (e) {
+      if (e.target === $('orderDlg')) closeOrderDialog();
+    });
+
+    // 品目の追加・編集
+    $('itemSave').addEventListener('click', saveItemDialog);
+    $('itemCancel').addEventListener('click', closeItemDialog);
+    $('itemUp').addEventListener('click', function () { moveEditingItem(-1); });
+    $('itemDown').addEventListener('click', function () { moveEditingItem(1); });
+    $('itemDel').addEventListener('click', deleteEditingItem);
+    $('itemName').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); saveItemDialog(); }
+    });
+    $('itemDlg').addEventListener('click', function (e) {
+      if (e.target === $('itemDlg')) closeItemDialog();
+    });
+
+    // 確認のメッセージ: 外側を押したら閉じる
+    $('dialog').addEventListener('click', function (e) {
+      if (e.target === $('dialog')) closeDialog();
+    });
+
+    // パソコンのキーボードでも入れられるようにする (テンキーが開いているとき)
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        if (!$('dialog').hidden) closeDialog();
+        else if (!$('pruneDlg').hidden) closePruneDialog();
+        else if (!$('itemDlg').hidden) closeItemDialog();
+        else if (!$('orderDlg').hidden) closeOrderDialog();
+        else if (!$('menu').hidden) closeMenu();
+        else if (pad) closePad();
+        return;
+      }
+      if (!pad || !$('dialog').hidden || !$('pruneDlg').hidden || !$('itemDlg').hidden || !$('orderDlg').hidden || !$('menu').hidden) return;
+      const tag = e.target && e.target.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (e.key >= '0' && e.key <= '9') padPress(e.key);
+      else if (e.key === '.') padPress('.');
+      else if (e.key === 'Backspace') { e.preventDefault(); padPress('back'); }
+      else if (e.key === 'Delete') padPress('clear');
+      else if (e.key === 'ArrowRight') { e.preventDefault(); padPress('right'); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); padPress('down'); }
+      else if (e.key === 'Enter') padPress('close');
+    });
+
+    // 画面の広さが変わったとき(タブレットを横にしたときなど): 必要なぶんだけ表を作りなおす
+    window.addEventListener('resize', function () {
+      if (!tl) return;
+      renderWindow(false);
+      updateMonthLabel();
+      if (pad) {
+        syncPadSpacer();
+        revealActive();
+      }
+    });
+
+    // 日付が変わったあとにアプリへ戻ったとき、「今日」の印を直す
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) return;
+      updateEndNotice();
+      if (!pad) renderWindow(true);
+    });
+
+    // 消えにくい保存をお願いする (対応しているブラウザだけ)
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* なくても困らない */ }
+
+    // 最初の表示: 今日が左はしに来るように
+    scrollToDay(todayIndex());
+    updateHint();
+    updateEndNotice();
+  }
+
+  // 電波がなくても開けるようにする (sw.js)。ファイルを直接開いたとき(file:)は使わない
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () { /* 登録できなくても、アプリは普通に動く */ });
+    });
+  }
+
+  init();
+})();
