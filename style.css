@@ -32,7 +32,6 @@
   --x-gray: #d9d9d9;      /* 合計の行(入庫計・入庫総計・平均計・平均総計)。発注の行の薄いグレーより少し濃い */
   --x-order-bg: #f2f2f2;  /* 発注の行(納品単位・発注点・発注の目安)の背景: 薄いグレー */
   --x-order-text: #595959;/* 発注の行の字: 背景より濃いグレー */
-  --x-order-hit: #c8c8c8; /* 発注の目安が出た日のマス: 濃いめのグレー(字は黒に近い色) */
   --x-neg-bg: #ffc7ce;
   --x-neg-text: #9c0006;
 
@@ -410,7 +409,7 @@ button { cursor: pointer; }
 .ftable tbody td.set.a2 { left: calc(var(--nw) + var(--aw) * 2); border-right: 2px solid #000; }
 .ftable tbody th.lb.re { background: var(--x-order-bg); color: var(--x-order-text); }
 .ftable td.c.re { background: var(--x-order-bg); color: var(--x-order-text); cursor: default; }
-.ftable td.c.re.hit { background: var(--x-order-hit); color: #262626; }          /* 発注の目安が出た日 */
+/* 発注の目安が出た日(クラス hit)も、背景・字の色はほかのマスと同じ。ヒントの行なので、目立たせず、数字が出るだけにしている */
 /* 発注を出しているときは、品目のいちばん下(発注点の行)を太い線にする。上の3行ぶんの品名・平均数と、在庫・入庫・予測数の行は細い線 */
 .ftable.wo tbody th.nm:not(.tot), .ftable.wo tbody td.avg,
 .ftable.wo tbody tr.rf th.lb, .ftable.wo tbody tr.rf td.c { border-bottom: 1px solid #000; }
