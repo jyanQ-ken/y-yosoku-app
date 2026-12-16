@@ -14,7 +14,6 @@
            納品単位の行 … 左=納品単位(1回に頼む量)を入れるマス / 右=発注の目安(自動)
            発注点の行   … 左=発注点を入れるマス
          発注の目安は、「前の日も今日も予測数が発注点以下」の日に、納品単位の数が出ます (計算は core.js の reorderQty)。
-         「要発注のみ」(広い画面は上のバーのボタン。せまい画面はメニューの「発注」)で、今日から14日以内に目安が出る品目だけに絞れます。
      マスをタップ → 下からテンキーが出る → 数を入れる。
     テンキーの右側の十字キー(▲▼◀▶)で、となりのマスへ1つずつ動ける (パソコンの矢印キーも同じ)。
      在庫を入れた日から先は、「前の日の予測 − 平均数 + 入庫」で予測数が自動で出ます。
@@ -53,7 +52,6 @@
   const DEFAULT_ZOOM = 2;
   const BASE = { cw: 44, rh: 36, nw: 84, aw: 46, lw: 52 };   // マスの幅・行の高さ・品名・平均数・行の名前 (px)
   const BUFFER_DAYS = 14;                      // 見えている日の前後に、余分に作る日数
-  const REORDER_DAYS = 14;                     // 「要発注のみ」で調べる日数 (今日から数えて)
   const PAD_MODES = ['auto', 'show', 'hide'];  // テンキーの出しかた (メニューの「テンキーの表示」)
   // 発注の設定 (納品単位・発注点) の名前と、表の中の行
   const SETTING_INFO = {
@@ -68,10 +66,8 @@
     zoom: DEFAULT_ZOOM,
     showAvg: window.innerWidth >= 900,        // 広い画面は、はじめから平均数の列を出す
     showOrder: false,                         // 発注の行(納品単位・発注点)は、はじめは隠す。出すと、この端末では出したままになる
-    orderOnly: false,                         // 「要発注のみ」で品目を絞っているか (開きなおすと、いつも解除)
     padMode: 'auto',                          // テンキー(数字を入れる画面)を出すか: 'auto'=指で触る機械だけ / 'show'=いつも / 'hide'=出さない
   };
-  let filterIds = Object.create(null);        // 「要発注のみ」で残す品目の id
   let sz = { cw: 44, rh: 36, nw: 84, aw: 46, lw: 52 };   // 今の大きさ(px)
   let tl = null;              // 表にならべる日付の範囲 { startKey, startDay, days, endKey } (開始日から1000日)
   let rendered = null;        // 今作ってある日の範囲 { start, end }
@@ -295,40 +291,8 @@
   }
 
   // ====================================================================
-  //  発注(納品単位・発注点)と、「要発注のみ」の絞りこみ
+  //  発注(納品単位・発注点)
   // ====================================================================
-
-  // 今、表に出す品目 (「要発注のみ」のときは、目安が出る品目だけ)
-  function visibleItems() {
-    return ui.orderOnly ? db.items.filter(function (it) { return filterIds[it.id]; }) : db.items;
-  }
-
-  // 今日から REORDER_DAYS 日以内に、発注の目安が出る品目 → { 品目id: true }
-  function computeFilterIds() {
-    const ids = Object.create(null);
-    const from = C.todayKey();
-    const to = C.addDays(from, REORDER_DAYS - 1);
-    db.items.forEach(function (item) {
-      C.PLACES.forEach(function (pl) {
-        if (ids[item.id]) return;
-        const unit = C.getOrderSetting(item, 'unit', pl.id);
-        const point = C.getOrderSetting(item, 'point', pl.id);
-        if (unit === null || point === null) return;
-        if (C.hasReorder(forecastOf(item, pl.id), from, to, unit, point)) ids[item.id] = true;
-      });
-    });
-    return ids;
-  }
-
-  // 絞りこみ中なら、残す品目を数えなおす。残る品目が変わったら true
-  // (入力の途中では数えなおさない。入力中に、いま入れている品目が消えると困るので、入力を閉じたときに数えなおす)
-  function syncFilter() {
-    if (!ui.orderOnly) return false;
-    const next = computeFilterIds();
-    const changed = Object.keys(next).sort().join() !== Object.keys(filterIds).sort().join();
-    filterIds = next;
-    return changed;
-  }
 
   // 納品単位・発注点のマスの文字 (未設定は空らん)
   function settingText(item, field, placeId) {
@@ -464,8 +428,7 @@
 
     // ----- 品目ごとの3行 -----
     h += '<tbody>';
-    const items = visibleItems();
-    items.forEach(function (item) {
+    db.items.forEach(function (item) {
       const cellsBy = {}, fcBy = {};
       C.PLACES.forEach(function (pl) {
         cellsBy[pl.id] = C.getCells(db, item.id, pl.id);
@@ -515,10 +478,6 @@
         h += '</tr>';
       }
     });
-    if (items.length === 0 && db.items.length > 0) {
-      // 「要発注のみ」で、目安が出る品目が1つもないとき
-      h += '<tr class="nomatchrow"><th class="nomatch" colspan="' + fixedCols + '">該当なし</th><td colspan="' + restCols + '"></td></tr>';
-    }
     // ----- 入庫の合計(エクセルの「入庫計」「入庫総計」) -----
     const tot = calcTotals(days);
     const avgTot = calcAvgTotals();
@@ -721,17 +680,10 @@
     $('avgBtn').setAttribute('aria-pressed', String(ui.showAvg));
     $('zoomOut').disabled = ui.zoom === 0;
     $('zoomIn').disabled = ui.zoom === ZOOMS.length - 1;
-    // 発注: 上の「発注」ボタン(どの画面にもある。絞りこみ中、せまい画面では文字が「要発注」に変わる=CSSが data-filter を見て切りかえる)
-    //       上の「要発注のみ」ボタン(広い画面だけ・発注を出しているときだけ)・メニューの2つのボタン
+    // 発注: 上の「発注」ボタン(どの画面にもある)と、メニューのボタン。押すたびに、発注の行が出る・隠れる
     $('orderBtn').setAttribute('aria-pressed', String(ui.showOrder));
-    $('orderBtn').dataset.filter = ui.orderOnly ? '1' : '0';
-    $('orderOnlyBtn').hidden = !ui.showOrder;
-    $('orderOnlyBtn').setAttribute('aria-pressed', String(ui.orderOnly));
     $('orderMenuBtn').setAttribute('aria-pressed', String(ui.showOrder));
     $('orderMenuBtn').textContent = ui.showOrder ? '発注の行を隠す' : '発注の行を出す';
-    $('orderOnlyMenuBtn').hidden = !ui.showOrder;
-    $('orderOnlyMenuBtn').setAttribute('aria-pressed', String(ui.orderOnly));
-    $('orderOnlyMenuBtn').textContent = ui.orderOnly ? '全部の品目にもどす' : '要発注の品目だけにする';
     // メニューの「テンキーの表示」: 選んでいるボタンと、いまの動きの説明
     // ※ 古い index.html が端末に残っていて、この部品がまだ無いときも、止まらないように「あれば」で動かす
     //    (止まると、表が作られなくなるため)
@@ -753,7 +705,6 @@
     ensureStart();
     buildTimeline();
     invalidateAll();
-    syncFilter();
     rendered = null;
     setHostWidth();
     $('tableWrap').scrollTop = 0;
@@ -787,7 +738,6 @@
       // 納品単位・発注点は、平均数の列の下に入れるので、列をかくすときは発注の行もかくす
       if (padOnOrderSetting()) closePad();
       ui.showOrder = false;
-      ui.orderOnly = false;
       toast('平均数の列をかくしたので、発注の行もかくしました');
     }
     ui.showAvg = !ui.showAvg;
@@ -805,7 +755,6 @@
     const day = firstVisibleDay();
     ui.showOrder = on;
     if (on) ui.showAvg = true;             // 設定を入れるマスは平均数の列の下にあるので、列も出す
-    else ui.orderOnly = false;             // かくすときは、絞りこみも解除する
     saveUi();
     syncButtons();
     rendered = null;
@@ -814,22 +763,6 @@
   }
 
   function toggleOrder() { setOrderMode(!ui.showOrder); }
-
-  // 「要発注のみ」: 今日から14日以内に発注の目安が出る品目だけにする / 全部にもどす
-  function toggleOrderOnly() {
-    if (!ui.showOrder) return;
-    closePad();
-    const day = firstVisibleDay();
-    ui.orderOnly = !ui.orderOnly;
-    if (ui.orderOnly) {
-      filterIds = computeFilterIds();
-      if (Object.keys(filterIds).length === 0) toast('今日から' + REORDER_DAYS + '日以内に、発注の目安が出る品目はありません');
-    }
-    syncButtons();
-    rendered = null;
-    $('tableWrap').scrollTop = 0;
-    scrollToDay(day);
-  }
 
   function goToday() {
     closePad();
@@ -931,9 +864,8 @@
     $('pad').hidden = true;
     document.body.classList.remove('pad-open');
     $('tableWrap').querySelector('.pad-spacer').style.height = '0';
-    // 横向きでテンキーが右にあったときは、表が広がるので作りたす。
-    // 「要発注のみ」のときは、入力で残る品目が変わったかを数えなおして、変わっていたら表を作りなおす
-    if (tl) renderWindow(syncFilter());
+    // 横向きでテンキーが右にあったときは、表が広がるので作りたす
+    if (tl) renderWindow(false);
     refreshActiveMarks();
   }
 
@@ -1048,13 +980,12 @@
   //   左の列(平均数・納品単位・発注点)を入れているときは、◀▶で場所、▲▼で上下のマス
   //     (発注を出しているときの上下は 平均数 → 納品単位 → 発注点 → 次の品目の平均数 の順)
   //   動けない端では、お知らせを出して、そのまま
-  //   「要発注のみ」で絞っているときは、表に出ている品目の中だけを動く
   function movePad(dir) {
     if (!pad || !pad.ref) return;
     const r = pad.ref;
     const np = C.PLACES.length;
     const pi = C.PLACES.findIndex(function (p) { return p.id === r.placeId; });
-    const vis = visibleItems();
+    const vis = db.items;
     const ii = vis.findIndex(function (it) { return it.id === r.id; });
     if (pi < 0 || ii < 0) return;
     const lastItem = ii + 1 >= vis.length;
@@ -1097,7 +1028,7 @@
   // 左の列で、上から下へ入れられるマスの並び (発注を出しているときは 平均数・納品単位・発注点 の3つずつ)
   function leftRows() {
     const list = [];
-    visibleItems().forEach(function (it) {
+    db.items.forEach(function (it) {
       list.push({ id: it.id, kind: 'avg' });
       if (ui.showOrder) {
         list.push({ id: it.id, kind: 'unit' });
@@ -1111,11 +1042,10 @@
     if (kind === 'avg') openAvg(id, placeId); else openSetting(id, placeId, kind);
   }
 
-  // 次の品目 (なければ null)。「要発注のみ」のときは、表に出ている品目の中で
+  // 次の品目 (なければ null)
   function nextItemOf(id) {
-    const vis = visibleItems();
-    const i = vis.findIndex(function (it) { return it.id === id; });
-    return i >= 0 && i + 1 < vis.length ? vis[i + 1] : null;
+    const i = db.items.findIndex(function (it) { return it.id === id; });
+    return i >= 0 && i + 1 < db.items.length ? db.items[i + 1] : null;
   }
 
   // 表の「在庫」「入庫」のマスを押したとき
@@ -1290,7 +1220,6 @@
     saveData();
     closeItemDialog();
     if (!ui.showAvg) { ui.showAvg = true; saveUi(); syncButtons(); }   // 平均数を入れられるように、列を出す
-    if (ui.orderOnly) { ui.orderOnly = false; syncButtons(); }          // 新しい品目が見えるように、「要発注のみ」は解除する
     closeMenu();
     renderWindow(true);
     updateHint();
@@ -1607,8 +1536,6 @@
     $('avgBtn').addEventListener('click', toggleAvg);
     $('orderBtn').addEventListener('click', toggleOrder);
     $('orderMenuBtn').addEventListener('click', toggleOrder);
-    $('orderOnlyBtn').addEventListener('click', toggleOrderOnly);
-    $('orderOnlyMenuBtn').addEventListener('click', toggleOrderOnly);
     $('zoomOut').addEventListener('click', function () { setZoom(ui.zoom - 1); });
     $('zoomIn').addEventListener('click', function () { setZoom(ui.zoom + 1); });
 
@@ -1713,7 +1640,6 @@
       if (document.hidden) return;
       updateEndNotice();
       if (!pad) {
-        syncFilter();                    // 日付が変わっていたら、「要発注のみ」の品目も数えなおす
         renderWindow(true);
       }
     });

@@ -14,7 +14,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-180.png">
-  <link rel="stylesheet" href="style.css?v=20">
+  <link rel="stylesheet" href="style.css?v=21">
 </head>
 <body>
 
@@ -30,11 +30,8 @@
       </div>
       <button id="todayBtn" class="bar-btn txt" type="button">今日</button>
       <button id="avgBtn" class="bar-btn txt" type="button" aria-pressed="false">平均数</button>
-      <!-- 発注(納品単位・発注点)の行を出す・隠す。どの画面にも置く(せまい画面は、バーの文字と余白を小さくして入れている)。
-           「要発注のみ」で絞っているあいだ、せまい画面では「要発注」という文字に変わる(下の「要発注のみ」ボタンは、せまい画面には置けないため) -->
-      <button id="orderBtn" class="bar-btn txt" type="button" aria-pressed="false" data-filter="0"><span class="ob-a">発注</span><span class="ob-b">要発注</span></button>
-      <!-- 品目を、発注の目安が出る品目だけに絞る。発注を出しているときだけ出る。せまい画面にはなく、メニューの「発注」から切りかえる -->
-      <button id="orderOnlyBtn" class="bar-btn txt wide-only" type="button" aria-pressed="false" hidden>要発注のみ</button>
+      <!-- 発注(納品単位・発注点)の行を出す・隠す。どの画面にも置く(せまい画面は、バーの文字と余白を小さくして入れている) -->
+      <button id="orderBtn" class="bar-btn txt" type="button" aria-pressed="false">発注</button>
       <div class="zoom" role="group" aria-label="表の大きさ">
         <button id="zoomOut" class="bar-btn" type="button" aria-label="表を小さくする">−</button>
         <button id="zoomIn" class="bar-btn" type="button" aria-label="表を大きくする">＋</button>
@@ -70,10 +67,8 @@
       <h2 class="sec-title">発注(納品単位・発注点)</h2>
       <div class="card">
         <button id="orderMenuBtn" class="btn wide" type="button" aria-pressed="false">発注の行を出す</button>
-        <button id="orderOnlyMenuBtn" class="btn wide order-only-menu" type="button" aria-pressed="false" hidden>要発注の品目だけにする</button>
         <p class="note in-card">Excelの「納品単位」「発注点」と同じ行です。スマホでは表が見にくくなるので、はじめは隠してあります(スマホでも出せます)。一度出すと、この端末では出したままになります。</p>
         <p class="note in-card"><b>納品単位</b>=1回に頼む量、<b>発注点</b>=予測数がこの数以下になったら、そろそろ頼む、という目印です。「前の日の予測数が発注点以下」で、「その日の予測数も発注点以下」の日に、納品単位の数が出ます。(今日使って残った数が発注点以下なら、翌日は納品できる、という目安です)</p>
-        <p class="note in-card">出したあと、「要発注のみ」(広い画面は上のバーにもあります。スマホの縦向きでは、上の「発注」ボタンが「要発注」に変わります)で、今日から14日以内に目安が出る品目だけに絞れます。</p>
       </div>
 
       <h2 class="sec-title">テンキーの表示</h2>
@@ -217,7 +212,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="holidays.js?v=1"></script>
-  <script src="core.js?v=4"></script>
-  <script src="script.js?v=15"></script>
+  <script src="core.js?v=5"></script>
+  <script src="script.js?v=16"></script>
 </body>
 </html>

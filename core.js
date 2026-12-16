@@ -280,16 +280,6 @@ const YCore = (function () {
     return prev.v <= point && cur.v <= point ? unit : null;
   }
 
-  // fromKey 〜 toKey のあいだに、発注の目安が出る日が1日でもあるか
-  function hasReorder(values, fromKey, toKey, unit, point) {
-    if (unit === null || unit === undefined || point === null || point === undefined) return false;
-    const last = dayNumber(toKey);
-    for (let n = dayNumber(fromKey); n <= last; n++) {
-      if (reorderQty(values, keyFromDayNumber(n), unit, point) !== null) return true;
-    }
-    return false;
-  }
-
   // ---------- 在庫・入庫の記録 ----------
 
   // その品目・場所の「日付 → { s, r }」を返す (なければ空の入れ物)
@@ -655,7 +645,7 @@ const YCore = (function () {
     addItem: addItem, renameItem: renameItem, moveItem: moveItem, removeItem: removeItem,
     setAvg: setAvg, getAvg: getAvg, isAvgSet: isAvgSet,
     setOrderSetting: setOrderSetting, getOrderSetting: getOrderSetting,
-    reorderQty: reorderQty, hasReorder: hasReorder,
+    reorderQty: reorderQty,
     getCells: getCells, getCell: getCell, setCell: setCell, orderOf: orderOf,
     countInputs: countInputs, clearInputs: clearInputs,
     computeForecast: computeForecast,

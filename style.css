@@ -121,20 +121,6 @@ button { cursor: pointer; }
 .zoom { display: flex; gap: 3px; }
 .zoom .bar-btn { min-width: 32px; padding: 0; font-size: 20px; }
 
-/* 「要発注のみ」ボタンは、広い画面だけに置く(せまい画面は、メニューの「発注」から切りかえる) */
-.bar-btn.wide-only { display: none; }
-@media (min-width: 520px) {
-  .bar-btn.wide-only { display: inline-block; }
-}
-
-/* 「発注」ボタンの文字: ふだんは「発注」。「要発注のみ」で絞っているあいだ、せまい画面だけ「要発注」に変える
-   (せまい画面には「要発注のみ」ボタンを置けないので、絞っていることが分かるように) */
-.bar-btn .ob-b { display: none; }
-@media (max-width: 519px) {
-  .bar-btn[data-filter="1"] .ob-a { display: none; }
-  .bar-btn[data-filter="1"] .ob-b { display: inline; }
-}
-
 /* せまい画面(スマホ縦): ボタンが2段にならないように、バーの文字と余白を少し小さくする */
 @media (max-width: 519px) {
   .bar { gap: 3px; padding-left: calc(4px + env(safe-area-inset-left)); padding-right: calc(4px + env(safe-area-inset-right)); }
@@ -371,20 +357,6 @@ button { cursor: pointer; }
   cursor: pointer;
 }
 .ftable tr.addrow td { border: 0; background: #fff; }
-
-/* 「要発注のみ」で、目安が出る品目が1つもないとき */
-.ftable tr.nomatchrow th.nomatch {
-  position: sticky;
-  left: 0;
-  z-index: 4;
-  height: calc(var(--rh) * 1.2);
-  background: #fff;
-  color: var(--sub);
-  font-size: var(--fsn);
-  font-weight: 600;
-  border: 0;
-}
-.ftable tr.nomatchrow td { border: 0; background: #fff; }
 
 /* --- 発注の2行(納品単位・発注点)。メニューか上の「発注」ボタンで出したときだけ --- */
 .ftable tbody th.nm2 {
