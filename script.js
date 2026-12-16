@@ -14,7 +14,7 @@
            納品単位の行 … 左=納品単位(1回に頼む量)を入れるマス / 右=発注の目安(自動)
            発注点の行   … 左=発注点を入れるマス
          発注の目安は、「前の日も今日も予測数が発注点以下」の日に、納品単位の数が出ます (計算は core.js の reorderQty)。
-         帯の「要発注のみ」で、今日から14日以内に目安が出る品目だけに絞れます。
+         「要発注のみ」(広い画面は上のバーのボタン。せまい画面はメニューの「発注」)で、今日から14日以内に目安が出る品目だけに絞れます。
      マスをタップ → 下からテンキーが出る → 数を入れる。
     テンキーの右側の十字キー(▲▼◀▶)で、となりのマスへ1つずつ動ける (パソコンの矢印キーも同じ)。
      在庫を入れた日から先は、「前の日の予測 − 平均数 + 入庫」で予測数が自動で出ます。
@@ -718,15 +718,17 @@
     $('avgBtn').setAttribute('aria-pressed', String(ui.showAvg));
     $('zoomOut').disabled = ui.zoom === 0;
     $('zoomIn').disabled = ui.zoom === ZOOMS.length - 1;
-    // 発注: 上のボタン(広い画面だけ)・メニューのボタン・帯
+    // 発注: 上の「発注」ボタン(どの画面にもある。絞りこみ中、せまい画面では文字が「要発注」に変わる=CSSが data-filter を見て切りかえる)
+    //       上の「要発注のみ」ボタン(広い画面だけ・発注を出しているときだけ)・メニューの2つのボタン
     $('orderBtn').setAttribute('aria-pressed', String(ui.showOrder));
+    $('orderBtn').dataset.filter = ui.orderOnly ? '1' : '0';
+    $('orderOnlyBtn').hidden = !ui.showOrder;
+    $('orderOnlyBtn').setAttribute('aria-pressed', String(ui.orderOnly));
     $('orderMenuBtn').setAttribute('aria-pressed', String(ui.showOrder));
     $('orderMenuBtn').textContent = ui.showOrder ? '発注の行を隠す' : '発注の行を出す';
-    $('orderBar').hidden = !ui.showOrder;
-    $('orderOnlyBtn').setAttribute('aria-pressed', String(ui.orderOnly));
-    $('orderBarText').textContent = ui.orderOnly
-      ? '要発注の品目だけ表示中(今日から' + REORDER_DAYS + '日以内に目安が出る品目)'
-      : '発注の行を出しています';
+    $('orderOnlyMenuBtn').hidden = !ui.showOrder;
+    $('orderOnlyMenuBtn').setAttribute('aria-pressed', String(ui.orderOnly));
+    $('orderOnlyMenuBtn').textContent = ui.orderOnly ? '全部の品目にもどす' : '要発注の品目だけにする';
   }
 
   // 画面ぜんたいを作りなおす (データが入れかわったとき)。今日の位置に戻る
@@ -1557,8 +1559,8 @@
     $('avgBtn').addEventListener('click', toggleAvg);
     $('orderBtn').addEventListener('click', toggleOrder);
     $('orderMenuBtn').addEventListener('click', toggleOrder);
-    $('orderHideBtn').addEventListener('click', toggleOrder);
     $('orderOnlyBtn').addEventListener('click', toggleOrderOnly);
+    $('orderOnlyMenuBtn').addEventListener('click', toggleOrderOnly);
     $('zoomOut').addEventListener('click', function () { setZoom(ui.zoom - 1); });
     $('zoomIn').addEventListener('click', function () { setZoom(ui.zoom + 1); });
 

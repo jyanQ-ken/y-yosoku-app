@@ -120,38 +120,38 @@ button { cursor: pointer; }
 .zoom { display: flex; gap: 3px; }
 .zoom .bar-btn { min-width: 32px; padding: 0; font-size: 20px; }
 
-/* 上の「発注」ボタンは、せまい画面(スマホ縦)では場所がないので出さない。メニューから切りかえられる */
+/* 「要発注のみ」ボタンは、広い画面だけに置く(せまい画面は、メニューの「発注」から切りかえる) */
 .bar-btn.wide-only { display: none; }
 @media (min-width: 520px) {
   .bar-btn.wide-only { display: inline-block; }
 }
 
-/* 発注の行を出しているときだけ出る帯 */
-.order-bar {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 12px;
-  background: #fff2cc;
-  color: #7f4a00;
-  font-size: 13px;
-  border-bottom: 1px solid #ecd58a;
+/* 「発注」ボタンの文字: ふだんは「発注」。「要発注のみ」で絞っているあいだ、せまい画面だけ「要発注」に変える
+   (せまい画面には「要発注のみ」ボタンを置けないので、絞っていることが分かるように) */
+.bar-btn .ob-b { display: none; }
+@media (max-width: 519px) {
+  .bar-btn[data-filter="1"] .ob-a { display: none; }
+  .bar-btn[data-filter="1"] .ob-b { display: inline; }
 }
-.order-bar-text { flex: 1 1 auto; min-width: 0; line-height: 1.3; }
-.order-bar-btn {
-  flex: 0 0 auto;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid #d9b95a;
-  border-radius: 8px;
-  background: #fff;
-  color: #8a5000;
-  font-size: 13px;
-  font-weight: 700;
+
+/* せまい画面(スマホ縦): ボタンが2段にならないように、バーの文字と余白を少し小さくする */
+@media (max-width: 519px) {
+  .bar { gap: 3px; padding-left: calc(4px + env(safe-area-inset-left)); padding-right: calc(4px + env(safe-area-inset-right)); }
+  .bar-btn.icon { min-width: 34px; padding: 0; font-size: 19px; }
+  .bar-btn.txt { min-width: 0; padding: 0 6px; font-size: 12.5px; }
+  .monthnav .bar-btn { min-width: 22px; padding: 0 2px; font-size: 13px; }
+  .month-label { min-width: 72px; font-size: 14px; }
+  .zoom { gap: 2px; }
+  .zoom .bar-btn { min-width: 28px; }
 }
-.order-bar-btn:active { background: #fff8e0; }
-.order-bar-btn[aria-pressed="true"] { background: #c77700; border-color: #c77700; color: #fff; }
+/* さらにせまい画面(幅390px未満。小さめのAndroidなど): もう少しだけ詰める */
+@media (max-width: 389px) {
+  .bar-btn.icon { min-width: 32px; }
+  .bar-btn.txt { padding: 0 5px; }
+  .monthnav .bar-btn { min-width: 20px; }
+  .month-label { min-width: 0; font-size: 13px; }
+  .zoom .bar-btn { min-width: 26px; }
+}
 
 .hint {
   flex: 0 0 auto;
