@@ -995,11 +995,28 @@
     const el = $('tableHost').querySelector('.act');
     if (!el) return;
     const rect = el.getBoundingClientRect();         // 縦: 上の見出しと、下のテンキーを避ける
-    const topLimit = wrap.getBoundingClientRect().top + 4 * sz.rh + 4;
+    const wrapRect = wrap.getBoundingClientRect();
+    const topLimit = wrapRect.top + 4 * sz.rh + 4;
     // テンキーが下に出ているときだけ、その上までを見える範囲にする (右がわのとき・出さないときは、表の下はし)
-    const bottomLimit = (sidePadQuery.matches || !pad.shown ? wrap.getBoundingClientRect().bottom : $('pad').getBoundingClientRect().top) - 8;
+    // ※ 表の下はしは、横スクロールバー(Windowsでは太い)の上まで。clientHeight はバーをのぞいた高さ
+    const bottomLimit = (sidePadQuery.matches || !pad.shown ? wrapRect.top + wrap.clientHeight : $('pad').getBoundingClientRect().top) - 8;
     if (rect.bottom > bottomLimit) wrap.scrollTop += rect.bottom - bottomLimit;
     else if (rect.top < topLimit) wrap.scrollTop -= topLimit - rect.top;
+    revealTotals(el, topLimit, bottomLimit);
+  }
+
+  // いちばん下の品目を入れているときは、その下の「入庫計」「入庫総計」の行も見えるところまで動かす
+  // (矢印キーでは、合計の行へは動けない=入力するマスがないので、これがないと合計が見えるところまで動かず、マウスで下へ動かすしかなかった)
+  // ただし、入れているマスが上の固定の見出しにかくれるところまでは動かさない
+  function revealTotals(el, topLimit, bottomLimit) {
+    const rows = $('tableHost').querySelectorAll('tr[data-id]');
+    const tr = el.closest('tr');
+    const total = $('tableHost').querySelector('tr.rt2');
+    if (!rows.length || !tr || !total || tr.dataset.id !== rows[rows.length - 1].dataset.id) return;
+    const need = total.getBoundingClientRect().bottom - bottomLimit;     // 合計の行の下はしが、見える範囲の下をこえている分
+    if (need <= 0) return;
+    const room = el.getBoundingClientRect().top - topLimit;              // 入れているマスが、上の見出しに届くまでの余裕
+    if (room > 0) $('tableWrap').scrollTop += Math.min(need, room);
   }
 
   const PAD_PATTERN = /^\d{0,7}(\.\d{0,2})?$/;
