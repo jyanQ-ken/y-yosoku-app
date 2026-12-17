@@ -18,6 +18,11 @@
     テンキーの右側の十字キー(▲▼◀▶)で、となりのマスへ1つずつ動ける (パソコンの矢印キーも同じ)。
      在庫を入れた日から先は、「前の日の予測 − 平均数 + 入庫」で予測数が自動で出ます。
 
+   ■ 表をコピー (メニュー)
+     開始日・終了日を選んで「コピー」を押すと、その範囲の表(在庫・入庫・予測数。入庫計・平均数・発注の行は選べる)を、
+     「タブ」で区切った文字にして、クリップボードに入れます。エクセルやスプレッドシートに貼るだけで、マスに分かれます。
+     (通信はしません。端末の中のクリップボードに入れるだけです)
+
    ■ 表の期間
      表は「開始日から1000日ぶん」です (開始日は、使いはじめた月の1日)。
      終わりまで残り60日(約2か月)になったら、画面の上にお知らせを出します。
@@ -68,6 +73,9 @@
     showOrder: false,                         // 発注の行(納品単位・発注点)は、はじめは隠す。出すと、この端末では出したままになる
     padMode: 'auto',                          // テンキー(数字を入れる画面)を出すか: 'auto'=指で触る機械だけ / 'show'=いつも / 'hide'=出さない
     focus: false,                             // フォーカス(入れているマスの行と列に色をつける)。はじめはオフ。この端末では覚える
+    copyAvg: false,                           // 「表をコピー」: 平均数の列も入れるか
+    copyTot: true,                            //   入庫計・入庫総計の行も入れるか
+    copyOrder: false,                         //   発注の行(納品単位・発注点・目安)も入れるか (入れると、平均数の列も入る)
   };
   let sz = { cw: 44, rh: 36, nw: 84, aw: 46, lw: 52 };   // 今の大きさ(px)
   let tl = null;              // 表にならべる日付の範囲 { startKey, startDay, days, endKey } (開始日から1000日)
@@ -198,11 +206,19 @@
       if (ui.showOrder) ui.showAvg = true;          // 発注の設定は、平均数の列の下に入れるので、列も出す
       if (o && PAD_MODES.indexOf(o.padMode) >= 0) ui.padMode = o.padMode;
       if (o && typeof o.focus === 'boolean') ui.focus = o.focus;
+      if (o && typeof o.copyAvg === 'boolean') ui.copyAvg = o.copyAvg;
+      if (o && typeof o.copyTot === 'boolean') ui.copyTot = o.copyTot;
+      if (o && typeof o.copyOrder === 'boolean') ui.copyOrder = o.copyOrder;
     } catch (e) { /* 保存がなくてもOK */ }
   }
 
   function saveUi() {
-    try { localStorage.setItem(UI_KEY, JSON.stringify({ zoom: ui.zoom, showAvg: ui.showAvg, showOrder: ui.showOrder, padMode: ui.padMode, focus: ui.focus })); } catch (e) { /* 失敗しても困らない */ }
+    try {
+      localStorage.setItem(UI_KEY, JSON.stringify({
+        zoom: ui.zoom, showAvg: ui.showAvg, showOrder: ui.showOrder, padMode: ui.padMode, focus: ui.focus,
+        copyAvg: ui.copyAvg, copyTot: ui.copyTot, copyOrder: ui.copyOrder,
+      }));
+    } catch (e) { /* 失敗しても困らない */ }
   }
 
   // ====================================================================
@@ -1332,6 +1348,7 @@
     syncButtons();                       // 「テンキーの表示」の説明を、いまの状態に合わせる
     renderBackups();
     renderPeriodText();
+    initCopyCard();                      // 「表をコピー」の日付を、はじめの値(今日〜14日後)にもどす
     $('menu').hidden = false;
     $('menuScroll').scrollTop = 0;
   }
@@ -1348,6 +1365,160 @@
 
   function closeMenu() {
     $('menu').hidden = true;
+  }
+
+  // ====================================================================
+  //  表をコピー (指定した日の範囲を、エクセル・スプレッドシートに貼り付けられる形でコピーする)
+  //  ・形は画面と同じ: 品目ごとに 在庫・入庫・予測数 の3行 / 横に 日付×(第一・第三・第二)
+  //  ・「タブ」で区切った文字にする。カンマ区切り(CSV)の文字をそのまま貼ると、エクセルでは1つのマスに全部入ってしまうが、
+  //    タブ区切りなら、エクセルの表をコピーしたときと同じように、貼るだけでマスに分かれる
+  //  ・数字と文字だけ (色・罫線は入らない)
+  // ====================================================================
+
+  const COPY_DAYS = 14;        // 終了日のはじめの値: 開始日(今日)の14日後
+
+  // 1つのマスの文字。タブ・改行は空白にする(貼ったとき、列や行がずれないように)。「"」をふくむときは、エクセルが読める形に囲む
+  function tsvField(s) {
+    const t = String(s).replace(/[\t\r\n]+/g, ' ');
+    return t.indexOf('"') >= 0 ? '"' + t.replace(/"/g, '""') + '"' : t;
+  }
+
+  // fromKey 〜 toKey (どちらも「その日をふくむ」) の表を、タブ区切りの文字にする。
+  // 何を入れるかは ui.copyAvg / ui.copyTot / ui.copyOrder (発注の行を入れるときは、平均数の列も入る)
+  function buildCopyTsv(fromKey, toKey) {
+    const withAvg = ui.copyAvg || ui.copyOrder;
+    const places = C.PLACES;
+    const days = [];
+    for (let i = dayIndexOfKey(fromKey), last = dayIndexOfKey(toKey); i <= last; i++) {
+      const key = keyOfDay(i), p = C.parseKey(key);
+      days.push({ i: i, key: key, p: p, wd: C.weekdayOf(key), hol: getHolidayName(p.y, p.m, p.d) });
+    }
+    // 日ごと・場所ごとのマス (1日=3列)。fn(日, 場所, 何日め, 何列め)
+    const eachDay = function (fn) {
+      const out = [];
+      days.forEach(function (d, n) { places.forEach(function (pl, k) { out.push(fn(d, pl, n, k)); }); });
+      return out;
+    };
+    // 平均数の列 (第一・第三・第二)。入れないときは何も足さない
+    const avgCols = function (fn) { return withAvg ? places.map(fn) : []; };
+    const blank = function () { return ''; };
+    const rows = [];
+
+    // 見出し: 1行め=日付(曜日・祝日名)。1日の最初の列にだけ入れる(画面と同じ) / 2行め=場所
+    rows.push(['品名', ''].concat(withAvg ? ['平均数', '', ''] : [], eachDay(function (d, pl, n, k) {
+      return k === 0 ? d.p.m + '/' + d.p.d + '(' + WEEK[d.wd] + ')' + (d.hol ? ' ' + getHolidayShortName(d.hol) : '') : '';
+    })));
+    rows.push(['', ''].concat(avgCols(function (pl) { return pl.name; }), eachDay(function (d, pl) { return pl.name; })));
+
+    // 品目ごと
+    db.items.forEach(function (item) {
+      const cellsBy = {}, fcBy = {};
+      places.forEach(function (pl) {
+        cellsBy[pl.id] = C.getCells(db, item.id, pl.id);
+        fcBy[pl.id] = forecastOf(item, pl.id);
+      });
+      ROWS.forEach(function (f, ri) {
+        // 品名と平均数は、品目の最初の行にだけ入れる (画面では3行ぶんの1マス)
+        rows.push([ri === 0 ? item.name : '', ROW_LABEL[f]].concat(
+          avgCols(function (pl) { return ri === 0 ? (C.isAvgSet(item, pl.id) ? C.formatNumber(item.avg[pl.id]) : '未設定') : ''; }),
+          eachDay(function (d, pl) { return cellView(f, cellsBy[pl.id], fcBy[pl.id], d.key).text; })));
+      });
+      if (ui.copyOrder) {
+        // 発注: 納品単位・発注点の行(設定は平均数の列の位置に入れる) と、発注の目安の行
+        ['unit', 'point'].forEach(function (field) {
+          rows.push(['', SETTING_INFO[field].label].concat(
+            avgCols(function (pl) { return C.formatNumber(C.getOrderSetting(item, field, pl.id)); }),
+            eachDay(blank)));
+        });
+        rows.push(['', '発注'].concat(avgCols(blank), eachDay(function (d, pl) {
+          return C.formatNumber(C.reorderQty(fcBy[pl.id], d.key, C.getOrderSetting(item, 'unit', pl.id), C.getOrderSetting(item, 'point', pl.id)));
+        })));
+      }
+    });
+
+    // 入庫の合計 (画面の「入庫計」「入庫総計」。平均数の列を入れるときは、その位置に「平均計」「平均総計」)
+    if (ui.copyTot) {
+      const tot = calcTotals(days);
+      const avgTot = calcAvgTotals();
+      rows.push([withAvg ? '平均計' : '合計', '入庫計'].concat(
+        avgCols(function (pl) { return totalText(avgTot.byPlace[pl.id]); }),
+        eachDay(function (d, pl, n) { return totalText(tot.byPlace[pl.id][n]); })));
+      rows.push([withAvg ? '平均総計' : '', '入庫総計'].concat(
+        withAvg ? [totalText(avgTot.all), '', ''] : [],
+        eachDay(function (d, pl, n, k) { return k === 0 ? totalText(tot.all[n]) : ''; })));
+    }
+
+    return rows.map(function (r) { return r.map(tsvField).join('\t'); }).join('\n');
+  }
+
+  // 「表をコピー」の入力欄を、いまの設定に合わせる
+  function syncCopyCard() {
+    if (!$('copyBtn')) return;           // 古い index.html には無い(止まらないよう「あれば」で動かす)
+    $('copyAvg').checked = ui.copyAvg || ui.copyOrder;
+    $('copyAvg').disabled = ui.copyOrder;    // 発注の行を入れるときは、平均数の列も必ず入る
+    $('copyTot').checked = ui.copyTot;
+    $('copyOrder').checked = ui.copyOrder;
+  }
+
+  function setCopyMessage(text, isError) {
+    const el = $('copyMsg');
+    el.textContent = text;
+    el.classList.toggle('err', !!isError);
+  }
+
+  // メニューを開いたとき: 日付をはじめの値(今日〜14日後)にして、入れられる範囲を表の期間にする
+  function initCopyCard() {
+    if (!$('copyBtn') || !tl) return;
+    const first = clamp(todayIndex(), 0, tl.days - 1);
+    const last = clamp(first + COPY_DAYS, 0, tl.days - 1);
+    $('copyFrom').min = $('copyTo').min = tl.startKey;
+    $('copyFrom').max = $('copyTo').max = tl.endKey;
+    $('copyFrom').value = keyOfDay(first);
+    $('copyTo').value = keyOfDay(last);
+    setCopyMessage('', false);
+    $('copyText').hidden = true;
+    syncCopyCard();
+  }
+
+  // クリップボードに入れる。まず今どきの方法(通信しない・自分の端末の中だけ)。だめなら、昔ながらの方法。
+  // それでもだめなら、文字の枠を出して、手でコピーしてもらう (戻り値は Promise<コピーできたか>)
+  function copyToClipboard(text) {
+    const fallback = function () {
+      const ta = $('copyText');
+      ta.hidden = false;
+      ta.value = text;
+      ta.focus();
+      ta.select();
+      try { ta.setSelectionRange(0, text.length); } catch (e) { /* 古い端末では何もしない */ }
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      if (ok) ta.hidden = true;           // できたら枠はいらない。だめなら、出したままにして手でコピーしてもらう
+      return ok;
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(function () { $('copyText').hidden = true; return true; }, function () { return fallback(); });
+    }
+    return Promise.resolve(fallback());
+  }
+
+  // 「コピー」ボタン
+  function doCopy() {
+    if (db.items.length === 0) { setCopyMessage('品目がありません。先に品目を追加してください', true); return; }
+    const from = $('copyFrom').value, to = $('copyTo').value;
+    if (!C.parseKey(from) || !C.parseKey(to)) { setCopyMessage('開始日と終了日を入れてください', true); return; }
+    if (from > to) { setCopyMessage('終了日は、開始日と同じか、あとの日にしてください', true); return; }
+    if (from < tl.startKey || to > tl.endKey) {
+      setCopyMessage('表の期間(' + dateText(tl.startKey) + ' 〜 ' + dateText(tl.endKey) + ')の中の日を選んでください', true);
+      return;
+    }
+    const text = buildCopyTsv(from, to);
+    const days = dayIndexOfKey(to) - dayIndexOfKey(from) + 1;
+    const pf = C.parseKey(from), pt = C.parseKey(to);
+    const what = pf.m + '/' + pf.d + '〜' + pt.m + '/' + pt.d + '(' + days + '日ぶん・品目' + db.items.length + '個)';
+    copyToClipboard(text).then(function (ok) {
+      if (ok) setCopyMessage(what + 'をコピーしました。\nあとは、貼り付けたい所で貼り付けるだけです', false);
+      else setCopyMessage('自動でコピーできませんでした。下の枠の文字を、すべて選んでコピーしてください\n(パソコンは Ctrl+A → Ctrl+C / スマホは枠を長押し)', true);
+    });
   }
 
   function renderBackups() {
@@ -1605,6 +1776,12 @@
         const b = e.target.closest('button[data-pad-mode]');
         if (b) setPadMode(b.dataset.padMode);
       });
+    }
+    if ($('copyBtn')) {                  // 「表をコピー」 (古い index.html には無い)
+      $('copyBtn').addEventListener('click', doCopy);
+      $('copyAvg').addEventListener('change', function () { ui.copyAvg = $('copyAvg').checked; saveUi(); syncCopyCard(); });
+      $('copyTot').addEventListener('change', function () { ui.copyTot = $('copyTot').checked; saveUi(); syncCopyCard(); });
+      $('copyOrder').addEventListener('change', function () { ui.copyOrder = $('copyOrder').checked; saveUi(); syncCopyCard(); });
     }
     $('menuClose').addEventListener('click', closeMenu);
     $('clearBtn').addEventListener('click', clearAllInputs);

@@ -628,6 +628,20 @@ button { cursor: pointer; }
 .prune-now { margin: 0 0 12px; font-size: 14px; color: var(--sub); }
 .prune-label { display: block; margin: 0 2px 4px; font-size: 14px; font-weight: 700; color: #3a3a3c; }
 select.text-input { appearance: auto; font-size: 17px; }
+
+/* メニューの「表をコピー」 */
+.note.in-card.first { margin-top: 0; }
+.copy-dates { display: flex; gap: 10px; margin: 12px 0 4px; }
+.copy-date { flex: 1 1 0; min-width: 0; }
+.copy-date .text-input { font-size: 17px; padding: 0 8px; }
+.chk { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 8px 2px 0; font-size: 15px; color: #1c1c1e; cursor: pointer; }
+.chk input { flex: none; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--blue); }
+.chk small { display: block; font-size: 12.5px; color: var(--sub); }
+.chk input:disabled + span { color: var(--sub); }
+#copyBtn { margin-top: 14px; }
+.copy-msg { min-height: 20px; margin: 10px 0 0; font-size: 14px; color: #1d7a4d; font-weight: 600; white-space: pre-line; }
+.copy-msg.err { color: #d70015; }
+.copy-text { width: 100%; height: 140px; margin: 10px 0 0; padding: 8px; font-size: 12px; font-family: ui-monospace, Menlo, Consolas, monospace; white-space: pre; border: 1px solid var(--line); border-radius: 10px; background: #fafafc; }
 .prune-preview {
   margin: 10px 0 14px;
   padding: 10px 12px;

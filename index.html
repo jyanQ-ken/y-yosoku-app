@@ -14,7 +14,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-180.png">
-  <link rel="stylesheet" href="style.css?v=22">
+  <link rel="stylesheet" href="style.css?v=23">
 </head>
 <body>
 
@@ -91,6 +91,29 @@
         <p class="note in-card"><b>自動</b>は、iPhoneやタブレットなど指で触る機械では数字を入れる画面(テンキー)を出し、パソコンでは出しません。出さないときは、マスをクリックして、キーボードの数字キーでそのまま入れます(<b>Enterで下のマス</b>、<b>Tabで右のマス</b>、<b>Escで終わり</b>)。指だけで使うパソコンで入れられないときは、「いつも出す」を選んでください。</p>
       </div>
 
+      <!-- 指定した日の表を、エクセルやスプレッドシートに貼り付けられる形(タブ区切り)でコピーする -->
+      <h2 class="sec-title">表をコピー</h2>
+      <div class="card" id="copyCard">
+        <p class="note in-card first">指定した日の表を、エクセルやスプレッドシートに貼り付けられる形でコピーします。</p>
+        <div class="copy-dates">
+          <div class="copy-date">
+            <label class="prune-label" for="copyFrom">開始日</label>
+            <input id="copyFrom" class="text-input" type="date">
+          </div>
+          <div class="copy-date">
+            <label class="prune-label" for="copyTo">終了日</label>
+            <input id="copyTo" class="text-input" type="date">
+          </div>
+        </div>
+        <label class="chk"><input id="copyAvg" type="checkbox"><span>平均数の列も入れる</span></label>
+        <label class="chk"><input id="copyTot" type="checkbox"><span>入庫計の行も入れる</span></label>
+        <label class="chk"><input id="copyOrder" type="checkbox"><span>発注の行(納品単位・発注点・目安)も入れる<small>(平均数の列も入ります)</small></span></label>
+        <button id="copyBtn" class="btn primary wide" type="button">コピー</button>
+        <p id="copyMsg" class="copy-msg" role="status" aria-live="polite"></p>
+        <textarea id="copyText" class="copy-text" readonly hidden aria-label="コピーする内容"></textarea>
+        <p class="note in-card">貼り付けたい所(エクセルなら、A1のマスなど)を選んで、Ctrl+V(スマホは長押し→貼り付け)。色や罫線はコピーされません(数字と文字だけ)。</p>
+      </div>
+
       <h2 class="sec-title">在庫・入庫の入力</h2>
       <div class="card">
         <button id="clearBtn" class="btn danger wide" type="button">在庫と入庫を全部消す</button>
@@ -119,6 +142,7 @@
           <li>数字を入れる画面(テンキー)の右側の<b>十字キー(▲▼◀▶)</b>で、となりのマスへ1つずつ移れます。▶は「第一 → 第三 → 第二 → 次の日の第一」、▼は「在庫 → 入庫 → 次の品目の在庫」の順です(予測数は自動なので飛ばします)。<b>次の日 ▶</b>と<b>次の品目 ▼</b>は、同じ場所・同じ行のまま飛びます。パソコンのキーボードの矢印キーも、十字キーと同じ動きです。(パソコンでは、はじめはテンキーを出しません。メニューの「テンキーの表示」で変えられます)</li>
           <li>パソコンのキーボードでは、Excelと同じように<b>Enterで下のマス</b>(Shift+Enterで上)、<b>Tabで右のマス</b>(Shift+Tabで左)へ移れます。数字を入れ終わるのは<b>Esc</b>か、テンキーの「OK」です。マウスのホイールは、<b>Shiftを押しながら回す</b>と横に動きます。</li>
           <li>上の<b>フォーカス</b>ボタンをオンにすると、数字を入れているマスの<b>横一列と縦一列</b>に薄い緑の色がつきます(Excelの「フォーカス セル」と同じです)。品名・行の名前・日付・曜日・場所の見出しにも色がつくので、「どの品目の、いつの、どこ」を見ているか分かります。入れ終わると色は消えます。オン・オフは、この端末では覚えています。</li>
+          <li>メニューの<b>表をコピー</b>で、開始日と終了日を選んで<b>コピー</b>を押すと、その日の範囲の表(在庫・入庫・予測数)を、エクセルやスプレッドシートに貼り付けられる形でコピーします。貼り付けたあとの印刷の設定は、貼り付けた先で行います。</li>
           <li>日曜・祝日も、毎日同じ量(平均数)を引いて計算します。</li>
           <li>最初に在庫を入れた日から予測が始まります。</li>
           <li>表は、使いはじめた月の1日から<b>1000日ぶん</b>です。終わりまで残り約2か月になると、画面の上にお知らせが出ます。</li>
@@ -223,6 +247,6 @@
 
   <script src="holidays.js?v=1"></script>
   <script src="core.js?v=5"></script>
-  <script src="script.js?v=17"></script>
+  <script src="script.js?v=18"></script>
 </body>
 </html>
