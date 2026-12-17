@@ -1642,6 +1642,10 @@
   //  入庫のみ表示 (その日の入庫を、注文書に書き写しやすい形で出す。見るだけで、データは変えない)
   // ====================================================================
 
+  // 総合計の数の横に出す、小さなトラックの絵 (荷台・運転席・タイヤ2つ。画像ファイルや外部の読み込みは使わない)
+  const TRUCK_ICON = '<svg class="truck" viewBox="0 0 32 22" aria-hidden="true" focusable="false">' +
+    '<path d="M1 2h18v13H1z M21 6h6l4 5v4H21z"/><circle cx="8" cy="17" r="3.5"/><circle cx="25" cy="17" r="3.5"/></svg>';
+
   function openOrderDialog(di) {
     closePad();
     if (!(di >= 0 && di < tl.days)) return;
@@ -1666,6 +1670,9 @@
       });
       h += '</tbody><tfoot><tr><th class="on">合計</th>';
       C.PLACES.forEach(function (pl) { h += '<td>' + esc(totalText(o.totals[pl.id])) + '</td>'; });
+      // 3か所をまとめた総合計 (1台のトラックに積む量の確認用。表の下の「入庫総計」と同じ数)
+      h += '</tr><tr class="oall"><th class="on" scope="row">総合計</th><td colspan="' + C.PLACES.length + '">' +
+        '<span class="oallv">' + TRUCK_ICON + '<span>' + esc(totalText(o.all)) + '</span></span></td>';
       h += '</tr></tfoot></table>';
     }
     $('orderBody').innerHTML = h;

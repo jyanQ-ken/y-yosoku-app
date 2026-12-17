@@ -685,6 +685,13 @@ select.text-input { appearance: auto; font-size: 17px; }
 .otable thead th.p2 { background: var(--x-p2); }
 .otable tfoot th, .otable tfoot td { background: var(--x-gray); border-top: 2px solid #000; }
 .otable tfoot th.on { font-size: 16px; }
+/* 総合計の行: 名前は1行に収め、数は少し大きく。トラックの絵は黒(数字の赤と区別する) */
+.otable tfoot tr.oall th.on { padding-left: 4px; font-size: 15px; white-space: nowrap; }
+.otable tfoot tr.oall td { font-size: 26px; }
+.oallv { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+.truck { width: 34px; height: 23px; flex: none; fill: #3a3a3c; }
+/* ごくせまい画面(幅360px未満): 数の列を少し細くして、品名の列に「総合計」が入るようにする */
+@media (max-width: 359px) { .otable col.oc { width: 64px; } }
 
 /* ===== 小さなお知らせ ===== */
 .toast {
