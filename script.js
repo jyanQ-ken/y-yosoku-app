@@ -67,6 +67,7 @@
     showAvg: window.innerWidth >= 900,        // 広い画面は、はじめから平均数の列を出す
     showOrder: false,                         // 発注の行(納品単位・発注点)は、はじめは隠す。出すと、この端末では出したままになる
     padMode: 'auto',                          // テンキー(数字を入れる画面)を出すか: 'auto'=指で触る機械だけ / 'show'=いつも / 'hide'=出さない
+    focus: false,                             // フォーカス(入れているマスの行と列に色をつける)。はじめはオフ。この端末では覚える
   };
   let sz = { cw: 44, rh: 36, nw: 84, aw: 46, lw: 52 };   // 今の大きさ(px)
   let tl = null;              // 表にならべる日付の範囲 { startKey, startDay, days, endKey } (開始日から1000日)
@@ -196,11 +197,12 @@
       if (o && typeof o.showOrder === 'boolean') ui.showOrder = o.showOrder;
       if (ui.showOrder) ui.showAvg = true;          // 発注の設定は、平均数の列の下に入れるので、列も出す
       if (o && PAD_MODES.indexOf(o.padMode) >= 0) ui.padMode = o.padMode;
+      if (o && typeof o.focus === 'boolean') ui.focus = o.focus;
     } catch (e) { /* 保存がなくてもOK */ }
   }
 
   function saveUi() {
-    try { localStorage.setItem(UI_KEY, JSON.stringify({ zoom: ui.zoom, showAvg: ui.showAvg, showOrder: ui.showOrder, padMode: ui.padMode })); } catch (e) { /* 失敗しても困らない */ }
+    try { localStorage.setItem(UI_KEY, JSON.stringify({ zoom: ui.zoom, showAvg: ui.showAvg, showOrder: ui.showOrder, padMode: ui.padMode, focus: ui.focus })); } catch (e) { /* 失敗しても困らない */ }
   }
 
   // ====================================================================
@@ -398,7 +400,7 @@
     h += '</tr><tr class="h1">';
     if (leftSp) h += '<th class="sp"></th>';
     days.forEach(function (d) {
-      h += '<th class="dt dl' + (d.key === todayKey ? ' today' : '') + '" colspan="3">' + d.p.m + '月' + d.p.d + '日</th>';
+      h += '<th class="dt dl' + (d.key === todayKey ? ' today' : '') + '" colspan="3" data-d="' + d.i + '">' + d.p.m + '月' + d.p.d + '日</th>';
     });
     if (rightSp) h += '<th class="sp"></th>';
     // 2行め: 曜日(祝日名)
@@ -406,7 +408,7 @@
     if (leftSp) h += '<th class="sp"></th>';
     days.forEach(function (d) {
       const cls = d.hol ? ' hol' : d.wd === 6 ? ' sat' : d.wd === 0 ? ' sun' : '';     // 祝日・日曜は同じ色(ピンク+赤い字)
-      h += '<th class="wd dl' + cls + '" colspan="3"><span class="w">' + WEEK[d.wd] + '</span>' +
+      h += '<th class="wd dl' + cls + '" colspan="3" data-d="' + d.i + '"><span class="w">' + WEEK[d.wd] + '</span>' +
         (d.hol ? '<span class="hn">' + esc(getHolidayShortName(d.hol)) + '</span>' : '') + '</th>';
     });
     if (rightSp) h += '<th class="sp"></th>';
@@ -418,9 +420,9 @@
       });
     }
     if (leftSp) h += '<th class="sp"></th>';
-    days.forEach(function () {
+    days.forEach(function (d) {
       C.PLACES.forEach(function (pl, k) {
-        h += '<th class="pl p' + pl.id + (k === 2 ? ' dl' : '') + '">' + pl.name + '</th>';
+        h += '<th class="pl p' + pl.id + (k === 2 ? ' dl' : '') + '" data-d="' + d.i + '" data-p="' + pl.id + '">' + pl.name + '</th>';
       });
     });
     if (rightSp) h += '<th class="sp"></th>';
@@ -684,6 +686,8 @@
     $('orderBtn').setAttribute('aria-pressed', String(ui.showOrder));
     $('orderMenuBtn').setAttribute('aria-pressed', String(ui.showOrder));
     $('orderMenuBtn').textContent = ui.showOrder ? '発注の行を隠す' : '発注の行を出す';
+    // フォーカス(古い index.html が端末に残っていて、ボタンがまだ無いときも止まらないように「あれば」で動かす)
+    if ($('focusBtn')) $('focusBtn').setAttribute('aria-pressed', String(ui.focus));
     // メニューの「テンキーの表示」: 選んでいるボタンと、いまの動きの説明
     // ※ 古い index.html が端末に残っていて、この部品がまだ無いときも、止まらないように「あれば」で動かす
     //    (止まると、表が作られなくなるため)
@@ -880,17 +884,60 @@
   function refreshActiveMarks() {
     const host = $('tableHost');
     host.querySelectorAll('.act').forEach(function (el) { el.classList.remove('act'); });
-    if (!pad || !pad.ref) return;
-    const r = pad.ref;
-    let el;
-    if (r.kind === 'avg') {
-      el = host.querySelector('tr[data-id="' + r.id + '"][data-f="s"] td.avg[data-p="' + r.placeId + '"]');
-    } else if (r.kind === 'unit' || r.kind === 'point') {
-      el = host.querySelector('tr[data-id="' + r.id + '"][data-f="' + SETTING_INFO[r.kind].row + '"] td.set[data-p="' + r.placeId + '"]');
-    } else {
-      el = host.querySelector('tr[data-id="' + r.id + '"][data-f="' + r.field + '"] td.c[data-d="' + r.di + '"][data-p="' + r.placeId + '"]');
+    if (pad && pad.ref) {
+      const r = pad.ref;
+      let el;
+      if (r.kind === 'avg') {
+        el = host.querySelector('tr[data-id="' + r.id + '"][data-f="s"] td.avg[data-p="' + r.placeId + '"]');
+      } else if (r.kind === 'unit' || r.kind === 'point') {
+        el = host.querySelector('tr[data-id="' + r.id + '"][data-f="' + SETTING_INFO[r.kind].row + '"] td.set[data-p="' + r.placeId + '"]');
+      } else {
+        el = host.querySelector('tr[data-id="' + r.id + '"][data-f="' + r.field + '"] td.c[data-d="' + r.di + '"][data-p="' + r.placeId + '"]');
+      }
+      if (el) el.classList.add('act');
     }
-    if (el) el.classList.add('act');
+    refreshFocusMarks();
+  }
+
+  // フォーカス: 入れているマスの「行」と「列」に、薄い色をつける (エクセルの「フォーカス セル」と同じ)
+  // 色は fx というクラスで付ける。表を作り直さずに、付けかえるだけ。色の見た目は style.css の .fx
+  //  - 数字のマス: 横=その行(在庫・入庫)と、その行の名前・品名 / 縦=その日・その場所の1列と、日付・曜日・場所の見出し
+  //  - 平均数のマス: 横=その品目の3行 / 縦=その場所の平均数の列(納品単位・発注点・平均計もふくむ)
+  //  - 納品単位・発注点のマス: 横=その行(発注の目安のマスは2行ぶん) / 縦=平均数と同じ
+  // ※ id・場所・日付は、このアプリが作った決まった形の文字だけなので、そのまま検索に使えます
+  function refreshFocusMarks() {
+    const host = $('tableHost');
+    host.querySelectorAll('.fx').forEach(function (el) { el.classList.remove('fx'); });
+    if (!ui.focus || !pad || !pad.ref) return;
+    const r = pad.ref;
+    const row = function (f) { return 'tr[data-id="' + r.id + '"][data-f="' + f + '"]'; };
+    const mark = function (sel) { host.querySelectorAll(sel).forEach(function (el) { el.classList.add('fx'); }); };
+    mark(row('s') + ' th.nm');                            // 品名(どの品目か)
+    if (r.kind === 'cell') {
+      mark(row(r.field) + ' th.lb, ' + row(r.field) + ' td.c');
+      const col = '[data-d="' + r.di + '"][data-p="' + r.placeId + '"]';
+      mark('td.c' + col + ', td.t' + col + ', th.pl' + col + ', th.dt[data-d="' + r.di + '"], th.wd[data-d="' + r.di + '"]');
+      return;
+    }
+    // 平均数・納品単位・発注点: 縦は「その場所の、左側の列」
+    mark('td.avg[data-p="' + r.placeId + '"], td.set[data-p="' + r.placeId + '"], td.tavg[data-p="' + r.placeId + '"], th.avp.p' + r.placeId);
+    if (r.kind === 'avg') {
+      ROWS.forEach(function (f) { mark(row(f) + ' th.lb, ' + row(f) + ' td.c'); });
+    } else if (r.kind === 'unit') {
+      mark('tr.ru[data-id="' + r.id + '"] th, tr.ru[data-id="' + r.id + '"] td.set, tr.ru[data-id="' + r.id + '"] td.c');
+    } else {
+      mark('tr.rp[data-id="' + r.id + '"] th, tr.rp[data-id="' + r.id + '"] td.set');
+      mark('tr.ru[data-id="' + r.id + '"] th.lb, tr.ru[data-id="' + r.id + '"] td.c');   // 発注の目安のマスは、納品単位と発注点の2行にまたがる
+    }
+  }
+
+  // 上の「フォーカス」ボタン: 押すたびに、オン・オフ
+  function toggleFocus() {
+    ui.focus = !ui.focus;
+    saveUi();
+    syncButtons();
+    refreshFocusMarks();
+    if (ui.focus && !(pad && pad.ref)) toast('フォーカス オン: マスに数字を入れているあいだ、そのマスの行と列に色がつきます');
   }
 
   // 入れているマスが、テンキーや固定した部分にかくれないように動かす
@@ -1536,6 +1583,7 @@
     $('avgBtn').addEventListener('click', toggleAvg);
     $('orderBtn').addEventListener('click', toggleOrder);
     $('orderMenuBtn').addEventListener('click', toggleOrder);
+    if ($('focusBtn')) $('focusBtn').addEventListener('click', toggleFocus);   // 古い index.html には無い(止まらないよう「あれば」で付ける)
     $('zoomOut').addEventListener('click', function () { setZoom(ui.zoom - 1); });
     $('zoomIn').addEventListener('click', function () { setZoom(ui.zoom + 1); });
 

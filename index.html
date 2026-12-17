@@ -14,7 +14,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-180.png">
-  <link rel="stylesheet" href="style.css?v=21">
+  <link rel="stylesheet" href="style.css?v=22">
 </head>
 <body>
 
@@ -32,6 +32,15 @@
       <button id="avgBtn" class="bar-btn txt" type="button" aria-pressed="false">平均数</button>
       <!-- 発注(納品単位・発注点)の行を出す・隠す。どの画面にも置く(せまい画面は、バーの文字と余白を小さくして入れている) -->
       <button id="orderBtn" class="bar-btn txt" type="button" aria-pressed="false">発注</button>
+      <!-- フォーカス: 数字を入れているマスの、行と列に色をつける(エクセルの「フォーカス セル」)。押すたびにオン・オフ。
+           せまい画面(スマホ縦)は場所がないので、「十字に色がついた表」の絵だけ。広い画面は、絵+「フォーカス」の文字 -->
+      <button id="focusBtn" class="bar-btn txt fbtn" type="button" aria-pressed="false" aria-label="フォーカス" title="フォーカス">
+        <svg class="fi" viewBox="0 0 18 18" aria-hidden="true" focusable="false">
+          <rect x="0" y="0" width="5" height="5" rx="1" opacity=".3"/><rect x="6.5" y="0" width="5" height="5" rx="1"/><rect x="13" y="0" width="5" height="5" rx="1" opacity=".3"/>
+          <rect x="0" y="6.5" width="5" height="5" rx="1"/><rect x="6.5" y="6.5" width="5" height="5" rx="1"/><rect x="13" y="6.5" width="5" height="5" rx="1"/>
+          <rect x="0" y="13" width="5" height="5" rx="1" opacity=".3"/><rect x="6.5" y="13" width="5" height="5" rx="1"/><rect x="13" y="13" width="5" height="5" rx="1" opacity=".3"/>
+        </svg><span class="ft">フォーカス</span>
+      </button>
       <div class="zoom" role="group" aria-label="表の大きさ">
         <button id="zoomOut" class="bar-btn" type="button" aria-label="表を小さくする">−</button>
         <button id="zoomIn" class="bar-btn" type="button" aria-label="表を大きくする">＋</button>
@@ -109,6 +118,7 @@
           <li><b>発注</b>の行(メニューか、上の「発注」ボタンで出します)は、各品目に2行ふえます。左の<b>納品単位</b>(1回に頼む量)と<b>発注点</b>は、平均数の列の下のマスに入れます。右の<b>発注</b>の行には、前の日も今日も予測数が発注点以下のとき、納品単位の数が出ます(自動で、入力はできません)。</li>
           <li>数字を入れる画面(テンキー)の右側の<b>十字キー(▲▼◀▶)</b>で、となりのマスへ1つずつ移れます。▶は「第一 → 第三 → 第二 → 次の日の第一」、▼は「在庫 → 入庫 → 次の品目の在庫」の順です(予測数は自動なので飛ばします)。<b>次の日 ▶</b>と<b>次の品目 ▼</b>は、同じ場所・同じ行のまま飛びます。パソコンのキーボードの矢印キーも、十字キーと同じ動きです。(パソコンでは、はじめはテンキーを出しません。メニューの「テンキーの表示」で変えられます)</li>
           <li>パソコンのキーボードでは、Excelと同じように<b>Enterで下のマス</b>(Shift+Enterで上)、<b>Tabで右のマス</b>(Shift+Tabで左)へ移れます。数字を入れ終わるのは<b>Esc</b>か、テンキーの「OK」です。マウスのホイールは、<b>Shiftを押しながら回す</b>と横に動きます。</li>
+          <li>上の<b>フォーカス</b>ボタンをオンにすると、数字を入れているマスの<b>横一列と縦一列</b>に薄い緑の色がつきます(Excelの「フォーカス セル」と同じです)。品名・行の名前・日付・曜日・場所の見出しにも色がつくので、「どの品目の、いつの、どこ」を見ているか分かります。入れ終わると色は消えます。オン・オフは、この端末では覚えています。</li>
           <li>日曜・祝日も、毎日同じ量(平均数)を引いて計算します。</li>
           <li>最初に在庫を入れた日から予測が始まります。</li>
           <li>表は、使いはじめた月の1日から<b>1000日ぶん</b>です。終わりまで残り約2か月になると、画面の上にお知らせが出ます。</li>
@@ -213,6 +223,6 @@
 
   <script src="holidays.js?v=1"></script>
   <script src="core.js?v=5"></script>
-  <script src="script.js?v=16"></script>
+  <script src="script.js?v=17"></script>
 </body>
 </html>

@@ -32,6 +32,8 @@
   --x-gray: #d9d9d9;      /* 合計の行(入庫計・入庫総計・平均計・平均総計)。発注の行の薄いグレーより少し濃い */
   --x-order-bg: #f2f2f2;  /* 発注の行(納品単位・発注点・発注の目安)の背景: 薄いグレー */
   --x-order-text: #595959;/* 発注の行の字: 背景より濃いグレー */
+  --x-fx: rgba(76, 175, 80, 0.24);       /* フォーカス: 行と列のマスに重ねる薄い緑 */
+  --x-fx-head: rgba(76, 175, 80, 0.42);  /* フォーカス: 品名・見出しは、少し濃く */
   --x-neg-bg: #ffc7ce;
   --x-neg-text: #9c0006;
 
@@ -109,6 +111,13 @@ button { cursor: pointer; }
 .bar-btn:active { background: #e8f1ff; }
 .bar-btn[aria-pressed="true"]:active { background: var(--blue-dark); }
 
+/* フォーカスのボタン: 絵(十字に色がついた表)。幅600px以上の広い画面だけ、絵のとなりに「フォーカス」の文字も出す
+   (文字まで入れると、スマホや小さめのタブレットの縦では、上のバーが2段になってしまうため) */
+.bar-btn.fbtn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.fbtn .fi { width: 18px; height: 18px; flex: none; fill: currentColor; }
+.fbtn .ft { display: none; }
+@media (min-width: 600px) { .fbtn .ft { display: inline; } }
+
 .monthnav { display: flex; align-items: center; gap: 0; flex: 1 1 auto; justify-content: center; }
 .monthnav .bar-btn { min-width: 30px; padding: 0 4px; font-size: 14px; border-color: transparent; background: transparent; }
 .month-label {
@@ -122,22 +131,23 @@ button { cursor: pointer; }
 .zoom .bar-btn { min-width: 32px; padding: 0; font-size: 20px; }
 
 /* せまい画面(スマホ縦): ボタンが2段にならないように、バーの文字と余白を少し小さくする */
+/* (「フォーカス」ボタンを足したぶん、ボタンのあいだ・余白・月の表示を、少しずつ詰めてある) */
 @media (max-width: 519px) {
-  .bar { gap: 3px; padding-left: calc(4px + env(safe-area-inset-left)); padding-right: calc(4px + env(safe-area-inset-right)); }
+  .bar { gap: 2px; padding-left: calc(4px + env(safe-area-inset-left)); padding-right: calc(4px + env(safe-area-inset-right)); }
   .bar-btn.icon { min-width: 34px; padding: 0; font-size: 19px; }
-  .bar-btn.txt { min-width: 0; padding: 0 6px; font-size: 12.5px; }
-  .monthnav .bar-btn { min-width: 22px; padding: 0 2px; font-size: 13px; }
-  .month-label { min-width: 72px; font-size: 14px; }
+  .bar-btn.txt { min-width: 0; padding: 0 5px; font-size: 12.5px; }
+  .monthnav .bar-btn { min-width: 20px; padding: 0 2px; font-size: 13px; }
+  .month-label { min-width: 0; font-size: 13px; }
   .zoom { gap: 2px; }
-  .zoom .bar-btn { min-width: 28px; }
+  .zoom .bar-btn { min-width: 27px; }
 }
 /* さらにせまい画面(幅390px未満。小さめのAndroidなど): もう少しだけ詰める */
 @media (max-width: 389px) {
   .bar-btn.icon { min-width: 32px; }
-  .bar-btn.txt { padding: 0 5px; }
-  .monthnav .bar-btn { min-width: 20px; }
-  .month-label { min-width: 0; font-size: 13px; }
-  .zoom .bar-btn { min-width: 26px; }
+  .bar-btn.txt { padding: 0 4px; }
+  .monthnav .bar-btn { min-width: 18px; }
+  .month-label { font-size: 12.5px; }
+  .zoom .bar-btn { min-width: 25px; }
 }
 
 .hint {
@@ -329,6 +339,13 @@ button { cursor: pointer; }
 /* 入力中のマスの青い枠 */
 .ftable .act { box-shadow: inset 0 0 0 3px var(--blue); }
 .ftable td.c.act { background: #fff !important; }
+
+/* --- フォーカス(上の「フォーカス」ボタンがオン・マスに入力中): そのマスの行と列に、薄い緑を重ねる ---
+   背景の色は消さずに、上から薄く重ねる(青い在庫マス・ピンクの日曜などの色が、そのまま分かる)。
+   入力中のマス(.act)は白+青い枠のまま。赤くなったマイナスのマス(.neg)は、警告の赤が薄まらないよう重ねない */
+/* (元のマスの「background: 〜」という書きかたが、重ねた色を消してしまうので、!important で重ねる) */
+.ftable td.fx:not(.act):not(.neg) { background-image: linear-gradient(var(--x-fx), var(--x-fx)) !important; }
+.ftable th.fx { background-image: linear-gradient(var(--x-fx-head), var(--x-fx-head)) !important; }
 
 /* --- 合計の行: 右がわ=入庫計・入庫総計(赤い字・グレー背景) / 左がわ(平均数の列の下)=平均計・平均総計(黒字・グレー背景) --- */
 .ftable tbody th.nm.tot { background: var(--x-gray); cursor: default; font-size: var(--fsm); }
