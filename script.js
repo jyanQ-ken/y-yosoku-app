@@ -23,6 +23,10 @@
      「タブ」で区切った文字にして、クリップボードに入れます。エクセルやスプレッドシートに貼るだけで、マスに分かれます。
      (通信はしません。端末の中のクリップボードに入れるだけです)
 
+   ■ ファイルの控え (メニュー)
+     「控えをファイルに保存」で全部のデータを1つのファイル(.json)にします (スマホは「共有」の画面で保存先を選びます)。
+     「ファイルから戻す」は、中身を確かめてから、今のデータを控えに残したうえで置きかえます。(どこにも送りません)
+
    ■ 表の期間
      表は「開始日から1000日ぶん」です (開始日は、使いはじめた月の1日)。
      終わりまで残り60日(約2か月)になったら、画面の上にお知らせを出します。
@@ -1366,6 +1370,7 @@
     renderBackups();
     renderPeriodText();
     initCopyCard();                      // 「表をコピー」の日付を、はじめの値(今日〜14日後)にもどす
+    setFileMessage('');
     $('menu').hidden = false;
     $('menuScroll').scrollTop = 0;
   }
@@ -1728,6 +1733,118 @@
   }
 
   // ====================================================================
+  //  ファイルの控え (全部のデータを1つのファイルにしてアプリの外に置く / そのファイルから戻す)
+  //  ・どこにも送らない。ファイルはこの端末の中で作って保存する (スマホは「共有」の画面で保存先を選ぶ)
+  //  ・読み込むファイルは、C.validateImport で1つずつ確かめてから使う (外から来たデータは信用しない)
+  //  ・置きかえる前に、今のデータを控えに残す (データがあるときだけ。空の控えで、大事な控えを押し出さないため)
+  // ====================================================================
+
+  const FILE_MAX_BYTES = 10 * 1024 * 1024;      // これより大きいファイルは、このアプリの控えではない
+
+  function fileData() {
+    return JSON.stringify({ app: 'y-yosoku', version: 1, savedAt: new Date().toISOString(), start: db.start, items: db.items, entries: db.entries });
+  }
+
+  function fileName() {
+    const d = new Date();
+    const z = function (n) { return String(n).padStart(2, '0'); };
+    return 'Y予測_控え_' + d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + '_' + z(d.getHours()) + z(d.getMinutes()) + '.json';
+  }
+
+  function setFileMessage(text, isError) {
+    const el = $('fileMsg');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('err', !!isError);
+  }
+
+  function downloadFile(text, name) {
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    setFileMessage('保存しました(ふつうは「ダウンロード」の場所に入ります)。\nファイル名: ' + name);
+  }
+
+  // スマホ・タブレット(指で触る機械)では「共有」の画面を出して、保存先(「ファイル」アプリや OneDrive)を選べるようにする
+  function canShareFile(file) {
+    try {
+      return !window.matchMedia('(pointer: fine)').matches && !!navigator.share && !!navigator.canShare && navigator.canShare({ files: [file] });
+    } catch (e) { return false; }
+  }
+
+  function saveToFile() {
+    if (db.items.length === 0) { setFileMessage('まだ品目がないので、保存するものがありません', true); return; }
+    setFileMessage('');
+    const text = fileData();
+    const name = fileName();
+    let file = null;
+    try { file = new File([text], name, { type: 'application/json' }); } catch (e) { file = null; }
+    if (!file || !canShareFile(file)) { downloadFile(text, name); return; }
+    navigator.share({ files: [file] }).then(function () {
+      setFileMessage('共有の画面で選んだ場所に保存されます。\nファイル名: ' + name);
+    }, function (err) {
+      if (err && err.name === 'AbortError') setFileMessage('保存をやめました', true);
+      else downloadFile(text, name);             // 共有できなかったときは、ふつうのダウンロードにする
+    });
+  }
+
+  function fileErrorDialog(reason) {
+    showDialog({
+      title: 'このファイルは使えません',
+      message: reason + '\n今のデータは、そのままです。',
+      buttons: [{ label: 'わかりました', kind: 'primary' }],
+    });
+  }
+
+  function confirmRestoreFile(text) {
+    let obj, loaded;
+    try { obj = JSON.parse(text.replace(/^\uFEFF/, '')); } catch (e) { fileErrorDialog('このアプリの控えのファイルではないようです。'); return; }
+    try { loaded = C.validateImport(obj); } catch (e) { fileErrorDialog(e.message); return; }
+    const when = typeof obj.savedAt === 'string' ? formatDateTime(obj.savedAt) : '';
+    const hasData = db.items.length > 0;
+    showDialog({
+      title: 'このファイルの内容にしますか?',
+      message: (when ? when + ' に保存した控え\n' : '') + '品目' + loaded.items.length + '個・入力' + C.countInputs(loaded) + '件\n\n' +
+        (hasData ? '今のデータは、置きかえる前に控えとして残します。' : '今はデータがないので、そのまま読み込みます。'),
+      buttons: [
+        { label: 'やめる' },
+        {
+          label: '置きかえる', kind: 'primary', onClick: function () {
+            if (hasData && !addBackup('ファイルから戻す前')) { backupFailedDialog(); return; }
+            db = loaded;
+            const saved = saveData();
+            rebuildAll();
+            renderBackups();
+            renderPeriodText();
+            initCopyCard();
+            if (!saved) { setFileMessage('画面には出ていますが、保存できませんでした。端末の空き容量を確認してください', true); return; }
+            setFileMessage('ファイルの内容にしました');
+            toast('ファイルの内容にしました');
+          },
+        },
+      ],
+    });
+  }
+
+  function readFromFile() {
+    const input = $('fileInput');
+    const f = input.files && input.files[0];
+    input.value = '';                           // 同じファイルを、もう一度選べるようにする
+    if (!f) return;
+    setFileMessage('');
+    if (f.size > FILE_MAX_BYTES) { fileErrorDialog('ファイルが大きすぎます。'); return; }
+    const reader = new FileReader();
+    reader.onload = function () { confirmRestoreFile(String(reader.result)); };
+    reader.onerror = function () { fileErrorDialog('ファイルを開けませんでした。'); };
+    reader.readAsText(f);
+  }
+
+  // ====================================================================
   //  表のタップと、ボタンのつなぎ
   // ====================================================================
 
@@ -1806,6 +1923,11 @@
       $('copyAvg').addEventListener('change', function () { ui.copyAvg = $('copyAvg').checked; saveUi(); syncCopyCard(); });
       $('copyTot').addEventListener('change', function () { ui.copyTot = $('copyTot').checked; saveUi(); syncCopyCard(); });
       $('copyOrder').addEventListener('change', function () { ui.copyOrder = $('copyOrder').checked; saveUi(); syncCopyCard(); });
+    }
+    if ($('fileSaveBtn')) {              // 「ファイルの控え」 (古い index.html には無い)
+      $('fileSaveBtn').addEventListener('click', saveToFile);
+      $('fileLoadBtn').addEventListener('click', function () { setFileMessage(''); $('fileInput').click(); });
+      $('fileInput').addEventListener('change', readFromFile);
     }
     $('menuClose').addEventListener('click', closeMenu);
     $('clearBtn').addEventListener('click', clearAllInputs);

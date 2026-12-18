@@ -14,7 +14,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-180.png">
-  <link rel="stylesheet" href="style.css?v=25">
+  <link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
 
@@ -130,6 +130,16 @@
       <h2 class="sec-title">控え(最大3つ)</h2>
       <div id="backupList"></div>
 
+      <h2 class="sec-title">ファイルの控え(アプリの外に置く)</h2>
+      <div class="card">
+        <p class="note in-card first">ブラウザのデータが消えたり、パソコンが壊れたりしても戻せるように、全部のデータを1つのファイルにして置けます。ときどき保存しておくと安心です。</p>
+        <button id="fileSaveBtn" class="btn primary wide file-btn" type="button">控えをファイルに保存</button>
+        <button id="fileLoadBtn" class="btn wide file-btn" type="button">ファイルから戻す</button>
+        <input id="fileInput" type="file" hidden>
+        <p id="fileMsg" class="copy-msg" role="status" aria-live="polite"></p>
+        <p class="note in-card">ファイルには品目名や数がそのまま入ります。自分のOneDriveなど、自分だけが見られる場所に置いてください。</p>
+      </div>
+
       <h2 class="sec-title">表の見かた・使うときの注意</h2>
       <div class="card note-card">
         <ul>
@@ -148,7 +158,7 @@
           <li>表は、使いはじめた月の1日から<b>1000日ぶん</b>です。終わりまで残り約2か月になると、画面の上にお知らせが出ます。</li>
           <li>日付の色: 土曜=薄い青、日曜と祝日=ピンクの背景に赤い字。今日の日付は黄色です。</li>
           <li>データは、<b>この端末の中だけ</b>に保存されます。ほかの端末とは自動では共有されません。</li>
-          <li>ブラウザの「サイトのデータを消す」操作をすると、データも消えます。</li>
+          <li>ブラウザの「サイトのデータを消す」操作をすると、データも消えます(アプリの中の控えも一緒に消えます)。メニューの<b>ファイルの控え</b>で<b>控えをファイルに保存</b>をときどきしておくと、<b>ファイルから戻す</b>で戻せます。</li>
           <li>iPhoneは、Safariの共有ボタンから「ホーム画面に追加」して使うと、データが消えにくくなります。</li>
         </ul>
       </div>
@@ -247,6 +257,6 @@
 
   <script src="holidays.js?v=1"></script>
   <script src="core.js?v=5"></script>
-  <script src="script.js?v=20"></script>
+  <script src="script.js?v=21"></script>
 </body>
 </html>
