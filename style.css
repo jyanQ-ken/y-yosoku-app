@@ -680,6 +680,10 @@ select.text-input { appearance: auto; font-size: 17px; }
 .otable th.on { padding-left: 8px; text-align: left; font-size: 19px; }
 .otable td { color: var(--x-recv); }                      /* 入庫は赤い字(表と同じ) */
 .otable thead th { padding: 6px 4px; color: #fff; font-size: 15px; }
+/* 品目が多くて下へスクロールしても、場所の見出し(第一・第三・第二)が上に残るように固定する(列をまちがえて写さないため)。
+   top の -18px は、枠(.dialog.order-dlg)の上の余白ぶん。見出しの下の線は、固定すると消えるので、別に引く */
+.otable thead th { position: sticky; top: -18px; z-index: 1; }
+.otable thead th::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: #000; }
 .otable thead th.on { color: #000; }
 .otable thead th.p1 { background: var(--x-p1); }
 .otable thead th.p3 { background: var(--x-p3); }

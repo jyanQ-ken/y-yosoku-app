@@ -8,7 +8,7 @@
      エクセル(y予測.xlsm)と同じ「横にならんだカレンダー」です。
        ・左: 品名 / 平均数(第一・第三・第二) / 行の名前(在庫・入庫・予測数) … 動かない
        ・上: 入庫のみ表示ボタン / 日付 / 曜日 / 場所の色(第一=緑・第三=黄・第二=青) … 動かない
-         (入庫のみ表示ボタンを押すと、その日の入庫が入っている品目だけを、注文書に書き写しやすい形で出す)
+         (入庫のみ表示ボタンを押すと、全部の品目を表と同じ順番で並べ、その日の入庫の数を、注文書に書き写しやすい形で出す)
        ・1つの品目は3行: 在庫(青いマス) / 入庫(赤い字) / 予測数(青い字・自動)
        ・「発注」を出すと、さらに2行(Excelの「納品単位」「発注点」と同じ。はじめは隠してあり、出したままにもできる):
            納品単位の行 … 左=納品単位(1回に頼む量)を入れるマス / 右=発注の目安(自動)
@@ -1668,9 +1668,13 @@
       h += '<thead><tr><th class="on">品名</th>';
       C.PLACES.forEach(function (pl) { h += '<th class="op p' + pl.id + '">' + pl.name + '</th>'; });
       h += '</tr></thead><tbody>';
-      o.rows.forEach(function (r) {
-        h += '<tr><th class="on" scope="row">' + esc(r.name) + '</th>';
-        C.PLACES.forEach(function (pl) { h += '<td>' + esc(C.formatNumber(r.values[pl.id])) + '</td>'; });
+      // 注文書に手書きで書き写すとき、記入する位置がずれないように、入庫がない品目も、表と同じ順番で全部出す (入庫がない行は空らん)
+      const byId = Object.create(null);
+      o.rows.forEach(function (r) { byId[r.id] = r; });
+      db.items.forEach(function (item) {
+        const r = byId[item.id];
+        h += '<tr><th class="on" scope="row">' + esc(item.name) + '</th>';
+        C.PLACES.forEach(function (pl) { h += '<td>' + (r ? esc(C.formatNumber(r.values[pl.id])) : '') + '</td>'; });
         h += '</tr>';
       });
       h += '</tbody><tfoot><tr><th class="on">合計</th>';
