@@ -14,7 +14,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-180.png">
-  <link rel="stylesheet" href="style.css?v=27">
+  <link rel="stylesheet" href="style.css?v=28">
 </head>
 <body>
 
@@ -62,6 +62,19 @@
       </div>
       <div id="tableHost" class="table-host"></div>
       <div class="pad-spacer"></div>
+    </div>
+
+    <!-- 入庫総計の行で2つの日をタップしたときの、「日数・合計・平均」の帯(見るだけ。表の下に出て、表の枠が少し低くなる) -->
+    <div id="rangeBar" class="range-bar" hidden role="status" aria-live="polite">
+      <div id="rbGrid" class="rb-grid">
+        <div class="rb-cell"><span class="rb-l">期間</span><span id="rbPeriod" class="rb-v"></span></div>
+        <div class="rb-cell"><span class="rb-l">日数</span><span id="rbDays" class="rb-v"></span></div>
+        <div class="rb-cell"><span class="rb-l">合計</span><span id="rbSum" class="rb-v strong"></span></div>
+        <div class="rb-cell"><span class="rb-l">平均(1日)</span><span id="rbAvg" class="rb-v strong"></span></div>
+        <div class="rb-cell ref"><span class="rb-l">平均総計(1日)</span><span id="rbAvgTotal" class="rb-v"></span></div>
+      </div>
+      <p id="rbWait" class="rb-wait" hidden></p>
+      <button id="rangeClose" class="rb-close" type="button" aria-label="範囲を消す">×</button>
     </div>
   </div>
 
@@ -147,6 +160,7 @@
           <li><b>入庫</b>(赤い字)は、その日に入った数です。次の日以降の予測数に足されます。</li>
           <li><b>予測数</b>(青い字)は自動で計算されます。前の日の予測数 − 平均数 + 入庫。<b>−1より小さい</b>と赤く塗られます。</li>
           <li>表の一番下の<b>入庫計</b>は、全部の品目の入庫を場所ごとに足した数、<b>入庫総計</b>は3か所をまとめた数です(日ごと)。平均数の列を出すと、その下に<b>平均計</b>(場所ごとの平均数の合計)と<b>平均総計</b>(3か所まとめ)も出ます。</li>
+          <li>表の一番下の<b>入庫総計</b>の行は、入れるマスではなく、<b>期間を選ぶ</b>ためのマスです。はじめの日のマスをタップして、続けて終わりの日のマスをタップすると、その間の日が青くなり、画面の下に<b>日数・合計・平均(1日)</b>が出ます。平均は<b>合計 ÷ 日数</b>で、入庫のない日も、日曜・祝日も1日と数えます。となりに<b>平均総計(1日)</b>(1日に使う量の合計)も出るので、発注した期間の入庫が、使う量に近いかを見くらべられます(近ければ、欠品になりにくい、という目安です)。同じ日を2回タップすると、その1日だけ。3回目のタップで選びなおし、「×」かEscで消えます。数字を入れはじめたときも消えます。見るだけで、データは変わりません。</li>
           <li>表の一番上の日ごとの<b>入庫のみ表示</b>ボタンを押すと、全部の品目を表と同じ順番で並べ、その日の入庫の数を、注文書に書き写しやすい大きな字で出します(入庫がない品目は空らん。注文書の記入する位置がずれないようにするためです)。下には場所ごとの<b>合計</b>と、3か所をまとめた<b>総合計</b>(トラックの絵のある行)も出ます(見るだけで、データは変わりません)。</li>
           <li><b>発注</b>の行(メニューか、上の「発注」ボタンで出します)は、各品目に2行ふえます。左の<b>納品単位</b>(1回に頼む量)と<b>発注点</b>は、平均数の列の下のマスに入れます。右の<b>発注</b>の行には、前の日も今日も予測数が発注点以下のとき、納品単位の数が出ます(自動で、入力はできません)。</li>
           <li>数字を入れる画面(テンキー)の右側の<b>十字キー(▲▼◀▶)</b>で、となりのマスへ1つずつ移れます。▶は「第一 → 第三 → 第二 → 次の日の第一」、▼は「在庫 → 入庫 → 次の品目の在庫」の順です(予測数は自動なので飛ばします)。<b>次の日 ▶</b>と<b>次の品目 ▼</b>は、同じ場所・同じ行のまま飛びます。パソコンのキーボードの矢印キーも、十字キーと同じ動きです。(パソコンでは、はじめはテンキーを出しません。メニューの「テンキーの表示」で変えられます)</li>
@@ -257,6 +271,6 @@
 
   <script src="holidays.js?v=1"></script>
   <script src="core.js?v=5"></script>
-  <script src="script.js?v=22"></script>
+  <script src="script.js?v=23"></script>
 </body>
 </html>

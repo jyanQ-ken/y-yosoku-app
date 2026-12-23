@@ -85,6 +85,7 @@
   let tl = null;              // 表にならべる日付の範囲 { startKey, startDay, days, endKey } (開始日から1000日)
   let rendered = null;        // 今作ってある日の範囲 { start, end }
   let pad = null;             // 開いているテンキーの情報(閉じているときは null)
+  let rangeSel = null;        // 入庫総計の行で選んだ範囲 { a:最初にタップした日(日付の文字), b:2回目にタップした日 (まだなら null) } (選んでいないときは null)
   let toastTimer = null;
   let scrollQueued = false;
   const fcCache = Object.create(null);   // 予測数の計算結果の置き場 ('i1|1' → 結果)
@@ -571,6 +572,7 @@
     if (!hasItems) {
       host.innerHTML = '';
       rendered = null;
+      clearRange();                  // 表がないので、範囲の帯も消す
       updateMonthLabel();
       return;
     }
@@ -726,6 +728,7 @@
 
   // 画面ぜんたいを作りなおす (データが入れかわったとき)。今日の位置に戻る
   function rebuildAll() {
+    clearRange();                   // 日の番号がずれる(開始日が変わる)ことがあるので、範囲は選びなおし
     ensureStart();
     buildTimeline();
     invalidateAll();
@@ -838,6 +841,7 @@
   }
 
   function openPad(cfg) {
+    clearRange();                        // 数字を入れはじめたら、入庫総計の範囲の帯は消す (入れた数で合計が変わるので)
     pad = {
       title: cfg.title,
       text: C.formatNumber(cfg.value),
@@ -917,6 +921,105 @@
       if (el) el.classList.add('act');
     }
     refreshFocusMarks();
+    refreshRangeMarks();            // 表を作りなおしたあとも、選んだ範囲の色と帯の数字を付けなおす
+  }
+
+  // ====================================================================
+  //  入庫総計の範囲 (2つの日をタップ → その間の「日数・合計・平均」を、画面の下の帯に出す)
+  // ====================================================================
+  /*
+    使いみち: 「発注した期間の入庫の合計が、1日の使用量(平均総計)に近ければ、欠品になりにくい」を、すぐ確かめる。
+    ・入庫総計の行は、入力できないマス (関数が入っていてロックされたマスと同じ) なので、タップしても入力とぶつからない
+    ・数え方は「選んだ期間のぜんぶの日」。入庫のない日も、日曜・祝日も1日と数える
+      (アプリは日曜・祝日も毎日、使用量を引く計算なので、平均は「合計 ÷ 日数」で、1日の使用量と同じ単位になる)
+    ・数字は、画面のマスからではなく、データから数える (横にスクロールして、まだ作っていない日をふくんでも正しい)
+    ・見るだけで、データは変わらない。保存もしない (開きなおしたら消える)
+  */
+
+  // 選んだ範囲を、日の番号 [小さいほう, 大きいほう] にする。なければ null (表の外にずれていたら、範囲を消す)
+  function rangeBounds() {
+    if (!rangeSel || !tl) return null;
+    const ia = dayIndexOfKey(rangeSel.a);
+    const ib = rangeSel.b === null ? ia : dayIndexOfKey(rangeSel.b);
+    if (!(ia >= 0 && ia < tl.days && ib >= 0 && ib < tl.days)) { rangeSel = null; return null; }
+    return [Math.min(ia, ib), Math.max(ia, ib)];
+  }
+
+  // 範囲の数字。lo〜hi日目 (どちらもふくむ)。days=日数 / sum=入庫総計の合計 / avg=合計÷日数 / avgTotal=平均総計(1日の使用量)
+  function rangeStats(lo, hi) {
+    const days = [];
+    for (let i = lo; i <= hi; i++) days.push({ i: i, key: keyOfDay(i) });
+    let sum = 0;
+    calcTotals(days).all.forEach(function (v) { sum += v; });
+    return { days: days.length, sum: sum, avg: sum / days.length, avgTotal: calcAvgTotals().all };
+  }
+
+  // 帯に出す数 (小数の足し算の誤差は2けたで丸める。0は「0」と出す)
+  function rangeNum(v) { return C.formatNumber(Math.round(v * 100) / 100); }
+
+  // 「12/18」の形の日付。範囲が年をまたぐときだけ、年も付ける
+  function rangeDay(key, withYear) {
+    const p = C.parseKey(key);
+    return (withYear ? p.y + '/' : '') + p.m + '/' + p.d;
+  }
+
+  // 範囲の色(入庫総計の行のマス)と、画面の下の帯を、いまの選びかたに合わせる
+  // keep=true (タップしたとき) だけ、入庫総計の行が帯にかくれないよう表を動かす。
+  // (表を作りなおすたびに動かすと、本人が縦にスクロールしたのを、もとに戻してしまうため)
+  function refreshRangeMarks(keep) {
+    const bar = $('rangeBar');
+    const host = $('tableHost');
+    host.querySelectorAll('.rg').forEach(function (el) { el.classList.remove('rg', 'rgs'); });
+    if (!bar) { rangeSel = null; return; }          // 古い index.html には帯が無い (止まらないよう、何もしない)
+    const b = rangeBounds();
+    bar.hidden = !b;
+    if (!b) return;
+    host.querySelectorAll('tr.rt2 td.t[data-d]').forEach(function (td) {
+      const d = Number(td.dataset.d);
+      if (d >= b[0] && d <= b[1]) td.classList.add('rg');
+      if (rangeSel.b === null && d === b[0]) td.classList.add('rgs');      // 1回目だけタップしたあとは、その日に枠を付ける
+    });
+    const waiting = rangeSel.b === null;
+    $('rbGrid').hidden = waiting;
+    $('rbWait').hidden = !waiting;
+    if (waiting) {
+      $('rbWait').textContent = rangeDay(rangeSel.a, false) + ' を選びました。終わりの日の「入庫総計」のマスをタップしてください(同じ日をもう一度タップすると、その1日だけ)';
+    } else {
+      const s = rangeStats(b[0], b[1]);
+      const withYear = C.parseKey(keyOfDay(b[0])).y !== C.parseKey(keyOfDay(b[1])).y;
+      $('rbPeriod').textContent = b[0] === b[1] ? rangeDay(keyOfDay(b[0]), withYear) : rangeDay(keyOfDay(b[0]), withYear) + '〜' + rangeDay(keyOfDay(b[1]), withYear);
+      $('rbDays').textContent = s.days + '日';
+      $('rbSum').textContent = rangeNum(s.sum);
+      $('rbAvg').textContent = rangeNum(s.avg);
+      $('rbAvgTotal').textContent = rangeNum(s.avgTotal);
+    }
+    if (keep) keepTotalsVisible();
+  }
+
+  // 帯が出ると、表の枠が低くなる。入庫総計の行が、帯にかくれないように動かす
+  function keepTotalsVisible() {
+    const wrap = $('tableWrap');
+    const td = $('tableHost').querySelector('tr.rt2 td.t');
+    if (!td) return;
+    const limit = wrap.getBoundingClientRect().top + wrap.clientHeight - 2;      // 表の下はし (横スクロールバーの上まで)
+    const bottom = td.getBoundingClientRect().bottom;
+    if (bottom > limit) wrap.scrollTop += bottom - limit;
+  }
+
+  // 入庫総計のマスをタップ: 1回目=はじまりの日 / 2回目=おわりの日 / 3回目=選びなおし
+  function onTotalTap(di) {
+    if (!$('rangeBar')) return;                      // 古い index.html には帯が無い
+    if (pad) closePad();                             // 数字を入れている途中なら、そこで終わる (テンキーが帯と重ならないように)
+    const key = keyOfDay(di);
+    if (!rangeSel || rangeSel.b !== null) rangeSel = { a: key, b: null };
+    else rangeSel.b = key;
+    refreshRangeMarks(true);
+  }
+
+  // 範囲を消す (帯の「×」・Esc・数字を入れはじめたとき・データが入れかわったとき)
+  function clearRange() {
+    rangeSel = null;
+    refreshRangeMarks();             // 帯をかくして、色も消す (選んでいなくても、軽い作業なので毎回やる)
   }
 
   // フォーカス: 入れているマスの「行」と「列」に、薄い色をつける (エクセルの「フォーカス セル」と同じ)
@@ -1853,6 +1956,8 @@
   // ====================================================================
 
   function onTableClick(e) {
+    const tot = e.target.closest('tr.rt2 td.t[data-d]');    // 入庫総計の行のマス: 範囲を選ぶ (入力はできないマス)
+    if (tot) { onTotalTap(Number(tot.dataset.d)); return; }
     const t = e.target.closest('td.c, [data-act]');
     if (!t) return;
     const act = t.dataset.act;
@@ -1908,6 +2013,7 @@
     $('tableWrap').addEventListener('scroll', onScroll, { passive: true });
     $('tableWrap').addEventListener('wheel', onWheel, { passive: false });
     $('emptyAdd').addEventListener('click', function () { openItemDialog(null); });
+    if ($('rangeClose')) $('rangeClose').addEventListener('click', clearRange);   // 範囲の帯の「×」 (古い index.html には無い)
 
     // テンキー
     $('pad').addEventListener('click', function (e) {
@@ -1980,6 +2086,7 @@
         else if (!$('orderDlg').hidden) closeOrderDialog();
         else if (!$('menu').hidden) closeMenu();
         else if (pad) closePad();
+        else if (rangeSel) clearRange();
         return;
       }
       if (!pad || !$('dialog').hidden || !$('pruneDlg').hidden || !$('itemDlg').hidden || !$('orderDlg').hidden || !$('menu').hidden) return;

@@ -360,6 +360,43 @@ button { cursor: pointer; }
 .ftable td.t { color: var(--x-recv); background: var(--x-gray); }
 .ftable tr.rt2 th.lb, .ftable tr.rt2 td.t { border-bottom: 2px solid #000; }
 
+/* --- 入庫総計の範囲 (2つの日をタップ): 選んだ日のマスに薄い青を重ねる。1回目だけタップしたときは、その日に青い枠 ---
+   (入庫総計のマスは入力できないので、タップは範囲を選ぶためだけに使う。指が当たると分かるよう、カーソルは指の形に) */
+.ftable tr.rt2 td.t { cursor: pointer; }
+.ftable tr.rt2 td.t.rg { background-image: linear-gradient(rgba(0, 122, 255, 0.30), rgba(0, 122, 255, 0.30)); }
+.ftable tr.rt2 td.t.rgs { box-shadow: inset 0 0 0 3px var(--blue); }
+
+/* ===== 範囲の帯(表の下。見るだけ) ===== */
+.range-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 58px;          /* 「終わりの日をタップ」の案内と、数字の表示で、高さがかわらないように */
+  padding: 6px calc(8px + env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+  background: #eaf2ff;
+  border-top: 2px solid var(--blue);
+}
+.rb-grid { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px 16px; }
+.rb-cell { display: flex; flex-direction: column; min-width: 0; }
+.rb-l { font-size: 11px; font-weight: 600; line-height: 1.25; color: var(--sub); white-space: nowrap; }
+.rb-v { font-size: 16px; font-weight: 700; line-height: 1.25; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rb-v.strong { font-size: 20px; font-weight: 800; color: var(--blue-dark); }
+.rb-cell.ref .rb-v { color: #595959; }          /* 見くらべる相手(1日の使用量)は、すこし控えめな色 */
+.rb-wait { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 14px; font-weight: 700; line-height: 1.35; color: var(--blue-dark); }
+.rb-close {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--sub);
+  font-size: 22px;
+  line-height: 1;
+}
+.rb-close:active { background: #e8f1ff; }
+
 /* 品目を追加する行 */
 .ftable tr.addrow th.addcell {
   position: sticky;
