@@ -14,7 +14,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-180.png">
-  <link rel="stylesheet" href="style.css?v=28">
+  <link rel="stylesheet" href="style.css?v=29">
 </head>
 <body>
 
@@ -127,6 +127,31 @@
         <p class="note in-card">貼り付けたい所(エクセルなら、A1のマスなど)を選んで、Ctrl+V(スマホは長押し→貼り付け)。色や罫線はコピーされません(数字と文字だけ)。</p>
       </div>
 
+      <!-- 指定した日の表を、A4横の紙に印刷する。マウスのある機械(パソコン)だけに出す -->
+      <div id="printSection" hidden>
+        <h2 class="sec-title">印刷(パソコン)</h2>
+        <div class="card" id="printCard">
+          <p class="note in-card first">指定した日の表を、A4横の紙に印刷します。</p>
+          <div class="copy-dates">
+            <div class="copy-date">
+              <label class="prune-label" for="printFrom">開始日</label>
+              <input id="printFrom" class="text-input" type="date">
+            </div>
+            <div class="copy-date">
+              <label class="prune-label" for="printTo">終了日</label>
+              <input id="printTo" class="text-input" type="date">
+            </div>
+          </div>
+          <div id="printModeBox" class="seg-btns" role="group" aria-label="印刷の中身">
+            <button class="btn" type="button" data-print-mode="all" aria-pressed="true">全部</button>
+            <button class="btn" type="button" data-print-mode="recv" aria-pressed="false">入庫だけ</button>
+          </div>
+          <button id="printBtn" class="btn primary wide" type="button">印刷</button>
+          <p id="printMsg" class="copy-msg" role="status" aria-live="polite"></p>
+          <p class="note in-card"><b>全部</b>は在庫・入庫・予測数(1週間ごと、1枚に15品目まで)、<b>入庫だけ</b>は入庫の数(2週間ごと、1枚に30品目まで)です。発注の行は印刷しません。ボタンを押すと印刷の画面が開くので、そこでプリンターを選びます(「PDFに保存」もできます)。色がつかないときは、印刷の画面の「背景のグラフィック」を確かめてください。</p>
+        </div>
+      </div>
+
       <h2 class="sec-title">在庫・入庫の入力</h2>
       <div class="card">
         <button id="clearBtn" class="btn danger wide" type="button">在庫と入庫を全部消す</button>
@@ -167,6 +192,7 @@
           <li>パソコンのキーボードでは、Excelと同じように<b>Enterで下のマス</b>(Shift+Enterで上)、<b>Tabで右のマス</b>(Shift+Tabで左)へ移れます。数字を入れ終わるのは<b>Esc</b>か、テンキーの「OK」です。マウスのホイールは、<b>Shiftを押しながら回す</b>と横に動きます。</li>
           <li>上の<b>フォーカス</b>ボタンをオンにすると、数字を入れているマスの<b>横一列と縦一列</b>に薄い緑の色がつきます(Excelの「フォーカス セル」と同じです)。品名・行の名前・日付・曜日・場所の見出しにも色がつくので、「どの品目の、いつの、どこ」を見ているか分かります。入れ終わると色は消えます。オン・オフは、この端末では覚えています。</li>
           <li>メニューの<b>表をコピー</b>で、開始日と終了日を選んで<b>コピー</b>を押すと、その日の範囲の表(在庫・入庫・予測数)を、エクセルやスプレッドシートに貼り付けられる形でコピーします。貼り付けたあとの印刷の設定は、貼り付けた先で行います。</li>
+          <li>パソコンでは、メニューの<b>印刷</b>で、開始日と終了日を選んで、表をA4横の紙に出せます(<b>全部</b>か<b>入庫だけ</b>)。</li>
           <li>日曜・祝日も、毎日同じ量(平均数)を引いて計算します。</li>
           <li>最初に在庫を入れた日から予測が始まります。</li>
           <li>表は、使いはじめた月の1日から<b>1000日ぶん</b>です。終わりまで残り約2か月になると、画面の上にお知らせが出ます。</li>
@@ -271,6 +297,6 @@
 
   <script src="holidays.js?v=1"></script>
   <script src="core.js?v=5"></script>
-  <script src="script.js?v=23"></script>
+  <script src="script.js?v=24"></script>
 </body>
 </html>

@@ -80,6 +80,7 @@
     copyAvg: false,                           // 「表をコピー」: 平均数の列も入れるか
     copyTot: true,                            //   入庫計・入庫総計の行も入れるか
     copyOrder: false,                         //   発注の行(納品単位・発注点・目安)も入れるか (入れると、平均数の列も入る)
+    printMode: 'all',                         // 印刷の中身: 'all'=全部 / 'recv'=入庫だけ
   };
   let sz = { cw: 44, rh: 36, nw: 84, aw: 46, lw: 52 };   // 今の大きさ(px)
   let tl = null;              // 表にならべる日付の範囲 { startKey, startDay, days, endKey } (開始日から1000日)
@@ -210,6 +211,7 @@
       if (o && typeof o.showOrder === 'boolean') ui.showOrder = o.showOrder;
       if (ui.showOrder) ui.showAvg = true;          // 発注の設定は、平均数の列の下に入れるので、列も出す
       if (o && PAD_MODES.indexOf(o.padMode) >= 0) ui.padMode = o.padMode;
+      if (o && o.printMode === 'recv') ui.printMode = 'recv';
       if (o && typeof o.focus === 'boolean') ui.focus = o.focus;
       if (o && typeof o.copyAvg === 'boolean') ui.copyAvg = o.copyAvg;
       if (o && typeof o.copyTot === 'boolean') ui.copyTot = o.copyTot;
@@ -220,7 +222,7 @@
   function saveUi() {
     try {
       localStorage.setItem(UI_KEY, JSON.stringify({
-        zoom: ui.zoom, showAvg: ui.showAvg, showOrder: ui.showOrder, padMode: ui.padMode, focus: ui.focus,
+        zoom: ui.zoom, showAvg: ui.showAvg, showOrder: ui.showOrder, padMode: ui.padMode, focus: ui.focus, printMode: ui.printMode,
         copyAvg: ui.copyAvg, copyTot: ui.copyTot, copyOrder: ui.copyOrder,
       }));
     } catch (e) { /* 失敗しても困らない */ }
@@ -1473,6 +1475,7 @@
     renderBackups();
     renderPeriodText();
     initCopyCard();                      // 「表をコピー」の日付を、はじめの値(今日〜14日後)にもどす
+    initPrintCard();                     // 「印刷」の日付を、はじめの値(今日から2週間)にもどす
     setFileMessage('');
     $('menu').hidden = false;
     $('menuScroll').scrollTop = 0;
@@ -1644,6 +1647,211 @@
       if (ok) setCopyMessage(what + 'をコピーしました。\nあとは、貼り付けたい所で貼り付けるだけです', false);
       else setCopyMessage('自動でコピーできませんでした。下の枠の文字を、すべて選んでコピーしてください\n(パソコンは Ctrl+A → Ctrl+C / スマホは枠を長押し)', true);
     });
+  }
+
+  // ====================================================================
+  //  印刷 (パソコンだけ。指定した日の範囲を、A4横の紙に出す)
+  //  ・画面の表は見えている日の前後しか作っていないので、印刷用の表は、ここで別に作る
+  //  ・全部: 品名・平均数・在庫・入庫・予測数・入庫の合計。1週間ごと、1枚に15品目まで
+  //  ・入庫だけ: 品名・入庫・入庫の合計。2週間ごと、1枚に30品目まで(少ないほど行を高くする)
+  //  ・発注(納品単位・発注点)の行は、印刷しない
+  //  ・数字や品名が、マスに入りきらないときは、字を小さくする(欠けると、ちがう数に見えてしまうため)
+  // ====================================================================
+
+  const PRINT_DAYS = 14;          // はじめの値: 開始日から2週間
+  const PRINT_MAX_DAYS = 62;      // 一度に印刷できる日数 (紙が多くなりすぎないように)
+  const PRINT_PAGE_W = 279;       // 紙の中の横幅 (mm)。A4横 297mm − 左右の余白
+  const PRINT_MAX_CW = 14;        // 数字のマスの幅の上限 (日数が少ないとき、間のびしないように)
+
+  // 印刷のボタンは、マウスのある機械(パソコン)だけに出す
+  function printAvailable() {
+    try { return window.matchMedia('(pointer: fine)').matches; } catch (e) { return false; }
+  }
+
+  function setPrintMessage(text, isError) {
+    const el = $('printMsg');
+    el.textContent = text;
+    el.classList.toggle('err', !!isError);
+  }
+
+  // メニューを開いたとき (古い index.html には、この欄が無い)
+  function initPrintCard() {
+    if (!$('printSection') || !tl) return;
+    $('printSection').hidden = !printAvailable();
+    const first = clamp(todayIndex(), 0, tl.days - 1);
+    $('printFrom').min = $('printTo').min = tl.startKey;
+    $('printFrom').max = $('printTo').max = tl.endKey;
+    $('printFrom').value = keyOfDay(first);
+    $('printTo').value = keyOfDay(clamp(first + PRINT_DAYS - 1, 0, tl.days - 1));
+    $('printModeBox').querySelectorAll('button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.printMode === ui.printMode));
+    });
+    setPrintMessage('', false);
+  }
+
+  function setPrintMode(mode) {
+    ui.printMode = mode === 'recv' ? 'recv' : 'all';
+    saveUi();
+    $('printModeBox').querySelectorAll('button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.printMode === ui.printMode));
+    });
+  }
+
+  // 文字の幅のめやす (全角=1、半角=0.62)
+  function textUnits(s) {
+    let n = 0;
+    for (const ch of String(s)) n += ch.charCodeAt(0) < 0x2000 ? 0.62 : 1;
+    return n;
+  }
+
+  // 幅 mm のマスに入る字の大きさ(pt)。ふつうは base のままで、入りきらないときだけ小さくする
+  function fitSize(text, mm, base) {
+    const u = textUnits(text);
+    if (!u) return '';
+    const max = (mm - 0.5) / (u * 0.3528);      // 1pt = 0.3528mm
+    if (max >= base) return '';
+    return ' style="font-size:' + Math.floor(max * 10) / 10 + 'pt"';
+  }
+
+  // 印刷する紙の中身(HTML)を作る。days は [{ i, key, p, wd, hol }, ...]
+  function buildPrintPages(fromKey, toKey, mode) {
+    const all = mode !== 'recv';
+    const days = [];
+    for (let i = dayIndexOfKey(fromKey), last = dayIndexOfKey(toKey); i <= last; i++) {
+      const key = keyOfDay(i), p = C.parseKey(key);
+      days.push({ i: i, key: key, p: p, wd: C.weekdayOf(key), hol: getHolidayName(p.y, p.m, p.d) });
+    }
+    const places = C.PLACES;
+    const perDays = all ? 7 : 14;
+    const perItems = all ? 15 : 30;
+    const slots = Math.min(perDays, days.length);             // 1枚の横に並べる日数の枠 (端数の紙も、マスの幅は同じにする)
+    const lead = all ? [34, 9, 11] : [34];                    // 左の列の幅(mm): 品名 / 平均数 / 行の名前
+    const leadW = lead.reduce(function (a, b) { return a + b; }, 0);
+    const cw = Math.min(PRINT_MAX_CW, (PRINT_PAGE_W - leadW) / (slots * 3));
+    // 行の高さ(mm)。入庫だけは、品目が少ないほど高くする
+    const rowH = all ? 3.65 : clamp(164 / (Math.min(db.items.length, perItems) + 2), 4.9, 9.4);
+    const fs = all ? 7 : rowH >= 7 ? 9 : 7.5;                 // 数字の字の大きさ(pt)
+    const nameFs = all ? 7 : rowH >= 7 ? 10 : 7.5;
+
+    const dayClass = function (d) { return d.hol || d.wd === 0 ? ' sun' : d.wd === 6 ? ' sat' : ''; };
+    const cell = function (tag, cls, text) {
+      return '<' + tag + (cls ? ' class="' + cls + '"' : '') + fitSize(text, cw, fs) + '>' + esc(text) + '</' + tag + '>';
+    };
+    const nameCell = function (name, span) {
+      // 「全部」は3行ぶんの高さがあるので折り返せる。「入庫だけ」は行が低いので、少し長い名前は字を小さくし、
+      // とても長い名前は、2行に折り返す (1行のままだと、字が小さすぎて読めないため)
+      let style = '';
+      if (!all) {
+        const max = (lead[0] - 1.5) / (textUnits(name) * 0.3528);     // 1行に収まる字の大きさ(pt)
+        if (max < 6) style = ' style="white-space:normal;overflow-wrap:anywhere;line-height:1.1;font-size:' + Math.floor(Math.min(6, max * 1.8) * 10) / 10 + 'pt"';
+        else style = fitSize(name, lead[0] - 1, nameFs);
+      }
+      return '<th class="nm"' + (span > 1 ? ' rowspan="' + span + '"' : '') + style + '>' + esc(name) + '</th>';
+    };
+    const dayHead = function (ds) {
+      let h = '<colgroup>';
+      lead.forEach(function (w) { h += '<col style="width:' + w + 'mm">'; });
+      for (let i = 0; i < ds.length * 3; i++) h += '<col style="width:' + cw + 'mm">';
+      h += '</colgroup><thead><tr><th rowspan="2" colspan="' + lead.length + '">品名</th>';
+      ds.forEach(function (d) {
+        const label = d.p.m + '/' + d.p.d + '(' + WEEK[d.wd] + ')';
+        h += '<th colspan="3" class="d' + dayClass(d) + '"' + fitSize(label, cw * 3, 7.5) + '>' + label + '</th>';
+      });
+      h += '</tr><tr>';
+      ds.forEach(function () {
+        places.forEach(function (pl, k) { h += cell('th', 'p' + pl.id + (k === 0 ? ' d' : ''), pl.name); });
+      });
+      return h + '</tr></thead>';
+    };
+    const totalRows = function (ds) {
+      const tot = calcTotals(ds);
+      let h = '<tr class="top tot"><th colspan="' + lead.length + '">入庫計</th>';
+      ds.forEach(function (d, n) {
+        places.forEach(function (pl, k) { h += cell('td', 'in' + (k === 0 ? ' d' : ''), totalText(tot.byPlace[pl.id][n])); });
+      });
+      h += '</tr><tr class="tot"><th colspan="' + lead.length + '">入庫総計</th>';
+      ds.forEach(function (d, n) { h += '<td colspan="3" class="in d">' + totalText(tot.all[n]) + '</td>'; });
+      return h + '</tr>';
+    };
+    const itemRows = function (item, ds) {
+      const cellsBy = {}, fcBy = {};
+      places.forEach(function (pl) {
+        cellsBy[pl.id] = C.getCells(db, item.id, pl.id);
+        fcBy[pl.id] = forecastOf(item, pl.id);
+      });
+      let h = '';
+      (all ? ROWS : ['r']).forEach(function (f, ri) {
+        h += '<tr' + (ri === 0 && all ? ' class="top"' : '') + '>';
+        if (ri === 0) h += nameCell(item.name, all ? 3 : 1);
+        if (all) {
+          // 平均数は、画面と同じで、左の列に上から第一・第三・第二の順に出す
+          const pl = places[ri];
+          const avg = C.isAvgSet(item, pl.id) ? C.formatNumber(item.avg[pl.id]) : '-';
+          h += '<td class="p' + pl.id + '"' + fitSize(avg, lead[1], fs) + '>' + avg + '</td><th>' + ROW_LABEL[f] + '</th>';
+        }
+        ds.forEach(function (d) {
+          places.forEach(function (pl, k) {
+            const v = cellView(f, cellsBy[pl.id], fcBy[pl.id], d.key);
+            const cls = (f === 's' ? 'stock' : f === 'r' ? 'in' : 'fc') + (v.neg ? ' neg' : '') +
+              (all ? '' : dayClass(d)) + (k === 0 ? ' d' : '');
+            h += cell('td', cls, v.text);
+          });
+        });
+        h += '</tr>';
+      });
+      return h;
+    };
+
+    const pages = [];
+    for (let a = 0; a < days.length; a += perDays) {
+      const ds = days.slice(a, a + perDays);
+      for (let b = 0; b < db.items.length; b += perItems) {
+        pages.push({ ds: ds, items: db.items.slice(b, b + perItems), last: b + perItems >= db.items.length });
+      }
+    }
+    const dayName = function (d) { return d.p.m + '/' + d.p.d + '(' + WEEK[d.wd] + ')'; };
+    return pages.map(function (pg, n) {
+      const width = leadW + cw * pg.ds.length * 3;
+      return '<section class="pp" style="width:' + width + 'mm"><h1><span>' + (all ? '在庫と入庫の予定 ' : '入庫の予定 ') +
+        dayName(pg.ds[0]) + ' 〜 ' + dayName(pg.ds[pg.ds.length - 1]) + '</span><small>' + (n + 1) + ' / ' + pages.length + ' ページ</small></h1>' +
+        '<table class="' + (all ? 'pall' : 'precv') + '" style="width:' + width + 'mm;--prh:' + rowH + 'mm;--pfs:' + fs + 'pt;--pnfs:' + nameFs + 'pt">' +
+        dayHead(pg.ds) + '<tbody>' + pg.items.map(function (item) { return itemRows(item, pg.ds); }).join('') +
+        (pg.last ? totalRows(pg.ds) : '') + '</tbody></table></section>';
+    }).join('');
+  }
+
+  // 印刷が終わったら(やめたときも)、印刷用の表を片づける
+  function clearPrint() {
+    document.body.classList.remove('printing');
+    ['printArea', 'printPageStyle'].forEach(function (id) { const el = $(id); if (el) el.remove(); });
+  }
+
+  // 「印刷」ボタン
+  function doPrintSheet() {
+    if (db.items.length === 0) { setPrintMessage('品目がありません。先に品目を追加してください', true); return; }
+    const from = $('printFrom').value, to = $('printTo').value;
+    if (!C.parseKey(from) || !C.parseKey(to)) { setPrintMessage('開始日と終了日を入れてください', true); return; }
+    if (from > to) { setPrintMessage('終了日は、開始日と同じか、あとの日にしてください', true); return; }
+    if (from < tl.startKey || to > tl.endKey) {
+      setPrintMessage('表の期間(' + dateText(tl.startKey) + ' 〜 ' + dateText(tl.endKey) + ')の中の日を選んでください', true);
+      return;
+    }
+    if (dayIndexOfKey(to) - dayIndexOfKey(from) + 1 > PRINT_MAX_DAYS) {
+      setPrintMessage('一度に印刷できるのは' + PRINT_MAX_DAYS + '日ぶんまでです', true);
+      return;
+    }
+    setPrintMessage('', false);
+    clearPrint();
+    const area = document.createElement('div');
+    area.id = 'printArea';
+    area.innerHTML = buildPrintPages(from, to, ui.printMode);
+    document.body.appendChild(area);
+    const style = document.createElement('style');       // 紙の向きは、印刷するあいだだけ指定する
+    style.id = 'printPageStyle';
+    style.textContent = '@page { size: A4 landscape; margin: 8mm; }';
+    document.head.appendChild(style);
+    document.body.classList.add('printing');
+    window.print();
   }
 
   function renderBackups() {
@@ -2033,6 +2241,14 @@
       $('copyAvg').addEventListener('change', function () { ui.copyAvg = $('copyAvg').checked; saveUi(); syncCopyCard(); });
       $('copyTot').addEventListener('change', function () { ui.copyTot = $('copyTot').checked; saveUi(); syncCopyCard(); });
       $('copyOrder').addEventListener('change', function () { ui.copyOrder = $('copyOrder').checked; saveUi(); syncCopyCard(); });
+    }
+    if ($('printBtn')) {                 // 「印刷」 (古い index.html には無い)
+      $('printBtn').addEventListener('click', doPrintSheet);
+      $('printModeBox').addEventListener('click', function (e) {
+        const b = e.target.closest('button[data-print-mode]');
+        if (b) setPrintMode(b.dataset.printMode);
+      });
+      window.addEventListener('afterprint', clearPrint);
     }
     if ($('fileSaveBtn')) {              // 「ファイルの控え」 (古い index.html には無い)
       $('fileSaveBtn').addEventListener('click', saveToFile);
